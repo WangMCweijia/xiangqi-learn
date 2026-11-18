@@ -50,8 +50,9 @@ jobs:
       - name: Fetch large assets from upstream tarball
         run: bash scripts/fetch-upstream-assets.sh
 
-      - name: Test, lint and build APKs and app bundles
-        run: ./gradlew testArmv8-DebugUnitTest testArmv8-dotprod-DebugUnitTest lintArmv8-Debug assembleRelease bundleRelease --stacktrace
+      - name: Test, lint and build APKs
+        # bundleRelease (AAB) omitted: bundletool's peak heap was OOM-killing the 7 GB runner.
+        run: ./gradlew testArmv8-DebugUnitTest testArmv8-dotprod-DebugUnitTest lintArmv8-Debug assembleRelease --stacktrace
 
       - name: Create ZIP armv8
         working-directory: ./app/build/outputs/apk/armv8-/release/
