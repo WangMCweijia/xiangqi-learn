@@ -79,6 +79,16 @@ jobs:
           cp app/build/outputs/bundle/armv8-Release/*.aab release-staging/
           cp app/build/outputs/bundle/armv8-dotprod-Release/*.aab release-staging/
 
+      - name: Upload APK artifacts on push
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chessfish-apks-${{ github.run_number }}
+          if-no-files-found: error
+          path: |
+            app/build/outputs/apk/armv8-/release/*.apk
+            app/build/outputs/apk/armv8-dotprod-/release/*.apk
+
       - name: Preserve merged build for release
         if: github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true
         uses: actions/upload-artifact@v4
