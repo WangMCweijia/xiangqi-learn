@@ -23,10 +23,11 @@ class PuzzleJudgeTest {
         assertTrue(PuzzleJudge.isAccepted(null, "c5c8", attackerStep = true, deliveredMate = true))
     }
 
-    /** 轮到防守方时把对方将死不算解题成功（理论上不会出现，防御性判断）。 */
+    /** 轮到防守方时不会因"终局"直接算解题成功（只有与题解一致才算）。 */
     @Test
-    fun `mate on defender step is not accepted as solution`() {
-        assertFalse(PuzzleJudge.isAccepted("h9g7", "h9g7", attackerStep = false, deliveredMate = true))
+    fun `mate on defender step does not complete by itself`() {
+        assertFalse(PuzzleJudge.isAccepted("h9g7", "b2b9", attackerStep = false, deliveredMate = true))
+        assertTrue(PuzzleJudge.isAccepted("h9g7", "h9g7", attackerStep = false, deliveredMate = true))
     }
 
     @Test

@@ -68,6 +68,15 @@ object PuzzleBank {
         return pool.shuffled(rng).take(count)
     }
 
+    /**
+     * 按步数区间抽题：训练用。题库里某一档的题量可能很薄（如一步杀只有十几道），
+     * 用区间取题既保证题量，也能让难度平滑过渡。
+     */
+    fun pickRange(context: Context, minSteps: Int, maxSteps: Int, count: Int, rng: Random = Random): List<Puzzle> {
+        val pool = load(context).filter { it.steps in minSteps..maxSteps }
+        return pool.shuffled(rng).take(count)
+    }
+
     /** UCCI/ICCS 着法字符串（如 "h2e2"）→ 起终点（x=列0-8, y=行0-9，y=0 黑方底线）。 */
     fun positionFromUcci(ucci: String): Pair<Int, Int> {
         require(ucci.length >= 4) { "bad ucci: $ucci" }

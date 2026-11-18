@@ -173,15 +173,16 @@ class StudyHubActivity : AppCompatActivity() {
             return
         }
         val level = store.loadLevel()
-        // 按等级定连杀步数：1-3 级练一步/二步杀，4-6 级二步/三步，7+ 级三步及以上。
-        val steps = when {
-            level <= 3 -> 1
-            level <= 6 -> 2
-            else -> 3
+        // 按等级定连杀难度区间：1-3 级练 1-3 步杀，4-6 级 2-4 步，7+ 级 3-6 步。
+        // 用区间而非精确步数：题库里单档题量可能很薄（一步杀仅十余道），精确取会很快重复。
+        val (minSteps, maxSteps) = when {
+            level <= 3 -> 1 to 3
+            level <= 6 -> 2 to 4
+            else -> 3 to 6
         }
-        val puzzles = PuzzleBank.pick(this, steps, 10)
+        val puzzles = PuzzleBank.pickRange(this, minSteps, maxSteps, 10)
         if (puzzles.isEmpty()) {
-            toast("题库暂无 $steps 步杀题目。")
+            toast("题库暂无 $minSteps-$maxSteps 步杀题目。")
             return
         }
         StudySession.start(puzzles, StudySession.Mode.PRACTICE, StudyModule.MATE)

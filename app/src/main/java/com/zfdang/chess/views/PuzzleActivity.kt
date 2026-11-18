@@ -142,11 +142,16 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     /** 校验刚走的一步是否与正解一致，并推进解法序列。 */
     private fun validateLastMove() {
         if (undoing) return
-        val expected = puzzle.solution.getOrNull(solutionIdx) ?: return
         val last = controller.game.history.lastOrNull() ?: return
         val attackerStep = solutionIdx % 2 == 0
         // 把对方将死/困毙即算解出：多解、旧题库错解都不会把正确着法判错
         val deliveredMate = attackerStep && controller.game.isGameOver
+        val expected = puzzle.solution.getOrNull(solutionIdx)
+        if (expected == null) {
+            // 正解已播完（题库题解被截断的历史遗留），用户自己杀成了也算解出
+            if (deliveredMate) onSolved()
+            return
+        }
         if (PuzzleJudge.isAccepted(expected, last.ucciString, attackerStep, deliveredMate)) {
             solutionIdx += 1
             if (PuzzleJudge.isLineFinished(deliveredMate, solutionIdx, puzzle.solution.size)) {
