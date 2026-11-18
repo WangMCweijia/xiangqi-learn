@@ -15,6 +15,7 @@ import com.zfdang.chess.study.DailyRecipe
 import com.zfdang.chess.study.LevelModel
 import com.zfdang.chess.study.OpeningQuestions
 import com.zfdang.chess.study.PuzzleBank
+import com.zfdang.chess.study.PuzzleCategory
 import com.zfdang.chess.study.ProgressTracker
 import com.zfdang.chess.study.RecipeEngine
 import com.zfdang.chess.study.StudyModule
@@ -38,6 +39,13 @@ class StudyHubActivity : AppCompatActivity() {
         findViewById<Button>(R.id.hub_assess).setOnClickListener { startAssessment() }
         findViewById<Button>(R.id.hub_self_claim).setOnClickListener { showSelfClaimDialog() }
         findViewById<Button>(R.id.hub_mate).setOnClickListener { startMatePractice() }
+        findViewById<Button>(R.id.hub_midgame).setOnClickListener {
+            startCategoryPractice(StudyModule.MIDDLEGAME, PuzzleCategory.MIDDLEGAME, 8)
+        }
+        findViewById<Button>(R.id.hub_endgame).setOnClickListener {
+            startCategoryPractice(StudyModule.ENDGAME, PuzzleCategory.ENDGAME, 6)
+        }
+        findViewById<Button>(R.id.hub_opening).setOnClickListener { startOpeningQuiz() }
         findViewById<Button>(R.id.hub_play).setOnClickListener {
             startActivity(Intent(this, GameActivity::class.java))
         }
@@ -203,6 +211,84 @@ class StudyHubActivity : AppCompatActivity() {
         }
         StudySession.start(puzzles, StudySession.Mode.PRACTICE, StudyModule.MATE)
         startActivity(Intent(this, PuzzleActivity::class.java))
+    }
+
+    /**
+     * 中局 / 残局训练：与杀法共用一套引擎验证过的题库，但按题材筛选（见 PuzzleBank.pickCategory），
+     * 不再为凑模块另编内容 —— 假题比没题更糟。
+     */
+    private fun startCategoryPractice(module: StudyModule, category: PuzzleCategory, count: Int) {
+        if (!PuzzleBank.isAvailable(this)) {
+            toast("题库尚未生成，请稍后再试。")
+            return
+        }
+        val level = store.loadLevel().let { if (it == 0) 5 else it }
+        val puzzles = PuzzleBank.pickCategory(this, category, count, level)
+        if (puzzles.isEmpty()) {
+            toast("题库里${RecipeEngine.label(module)}题材的题目还不够，先做杀法训练。")
+            return
+        }
+        StudySession.start(puzzles, StudySession.Mode.PRACTICE, module)
+        startActivity(Intent(this, PuzzleActivity::class.java))
+    }
+
+    /**
+     * 开局常识：选择题串答（无棋盘）。
+     * 内容只放确定度高的布局原则与常见套路，错了不如不教，所以没上"谱招跟走"。
+     */
+    private fun startOpeningQuiz() {
+        val questions = OpeningQuestions.pickMany(5)
+        if (questions.isEmpty()) {
+            toast("开局题库为空。")
+            return
+        }
+        var correct = 0
+        var i = 0
+        fun askNext() {
+            if (i >= questions.size) {
+                val state = ProgressTracker.recordAnswer(
+                    store.loadProgress(), StudyModule.OPENING, correct >= questions.size - 1, LocalDate.now().toEpochDay(),
+                )
+                store.saveProgress(state)
+                MaterialAlertDialogBuilder(this)
+                    .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+                    .setTitle("开局常识完成")
+                    .setMessage(
+                        "答对 $correct/${questions.size}\n" +
+                            if (correct == questions.size) {
+                                "布局原则掌握得不错。"
+                            } else {
+                                "错的那几题解析里已经写清原因，明天配方还会再考。"
+                            }
+                    )
+                    .setPositiveButton("好") { _, _ -> render() }
+                    .setCancelable(false)
+                    .show()
+                return
+            }
+            val q = questions[i]
+            MaterialAlertDialogBuilder(this)
+                .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+                .setTitle("开局常识 ${i + 1}/${questions.size}")
+                .setMessage(q.question)
+                .setCancelable(false)
+                .setItems(q.options.toTypedArray()) { _, which ->
+                    val ok = which == q.answerIndex
+                    if (ok) correct++
+                    MaterialAlertDialogBuilder(this)
+                        .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+                        .setTitle(if (ok) "答对了" else "答错了：正解是 ${q.options[q.answerIndex]}")
+                        .setMessage(q.explain)
+                        .setPositiveButton("继续") { _, _ ->
+                            i++
+                            askNext()
+                        }
+                        .setCancelable(false)
+                        .show()
+                }
+                .show()
+        }
+        askNext()
     }
 
     private fun showBudgetDialog() {

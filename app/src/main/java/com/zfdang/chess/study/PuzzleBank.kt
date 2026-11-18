@@ -17,13 +17,41 @@ data class Puzzle(
     /** 杀法主题（来自古谱目录名），可能为空。 */
     val theme: String,
     val source: String,
-)
+) {
+    /** 局面子力总数（从 FEN 数出），用于区分中局/残局题材。 */
+    val pieceCount: Int by lazy { countPieces(fen) }
+
+    companion object {
+        fun countPieces(fen: String): Int =
+            fen.substringBefore(' ').count { it.isLetter() }
+    }
+}
+
+/**
+ * 训练题材。题库只有一套数据（都是引擎验证过的连杀题），
+ * 按「子力数 + 连杀步数」切出不同训练侧重，避免为凑模块而编内容：
+ * - MATE：不筛，全库随机（基础连杀）
+ * - MIDDLEGAME：子力多（≥16）且需要多步入局 —— 中局弃子入局的典型形态
+ * - ENDGAME：子力精简（≤10）—— 残局收束、精确计算
+ */
+enum class PuzzleCategory(val label: String) {
+    MATE("杀法"),
+    MIDDLEGAME("中局"),
+    ENDGAME("残局"),
+}
 
 /**
  * 题库加载：assets/study/puzzles_mate.json（构建流水线产物，随包发布）。
  * 文件缺失（题库尚未生成）时返回空库，UI 显示"题库准备中"。
  */
 object PuzzleBank {
+
+    /**
+     * 抽取步数上限。题库里残有 15/16/17/18/25 步的"超长杀"：
+     * 一是练起来要播 30~49 着，用户体验极差；二是引擎浅深度的 mate 判定在这种深度上本身不可靠
+     * （防守方还有更顽强的应手时会被误判成杀）。10 步（19 着）已经是耐心的极限。
+     */
+    const val MAX_STEPS = 10
 
     private var cached: List<Puzzle>? = null
 
@@ -64,7 +92,7 @@ object PuzzleBank {
      * @param count 需要题数；题库不足时返回全部可用题
      */
     fun pick(context: Context, steps: Int, count: Int, rng: Random = Random): List<Puzzle> {
-        val pool = load(context).filter { steps == 0 || it.steps == steps }
+        val pool = load(context).filter { it.steps <= MAX_STEPS && (steps == 0 || it.steps == steps) }
         return pool.shuffled(rng).take(count)
     }
 
@@ -73,8 +101,52 @@ object PuzzleBank {
      * 用区间取题既保证题量，也能让难度平滑过渡。
      */
     fun pickRange(context: Context, minSteps: Int, maxSteps: Int, count: Int, rng: Random = Random): List<Puzzle> {
-        val pool = load(context).filter { it.steps in minSteps..maxSteps }
+        val top = maxSteps.coerceAtMost(MAX_STEPS)
+        val pool = load(context).filter { it.steps in minSteps..top }
         return pool.shuffled(rng).take(count)
+    }
+
+    /**
+     * 按题材抽题（中局/残局模块用）。
+     * @param level 当前等级，用于在该题材内挑合适难度（1-3 级入门、7+ 级更难）
+     */
+    fun pickCategory(
+        context: Context,
+        category: PuzzleCategory,
+        count: Int,
+        level: Int = 5,
+        rng: Random = Random,
+    ): List<Puzzle> = pickCategory(load(context), category, count, level, rng)
+
+    /** 同上，但吃现成的题列表（便于单测，不依赖 Context）。 */
+    fun pickCategory(
+        all: List<Puzzle>,
+        category: PuzzleCategory,
+        count: Int,
+        level: Int = 5,
+        rng: Random = Random,
+    ): List<Puzzle> {
+        val filtered = filterCategory(all, category)
+        // 题材内再按等级收窄难度：低等级偏低步数，高等级偏高步数（题库不足时自动放宽）
+        val steps = filtered.map { it.steps }.sorted()
+        if (steps.isEmpty()) return emptyList()
+        val lo = steps[(steps.size * (if (level <= 3) 0.0 else 0.25)).toInt().coerceIn(0, steps.size - 1)]
+        val hi = steps[(steps.size * (if (level >= 7) 1.0 else 0.75)).toInt().coerceIn(0, steps.size - 1)]
+        val narrowed = filtered.filter { it.steps in lo..hi }
+        val pool = if (narrowed.size >= count) narrowed else filtered
+        return pool.shuffled(rng).take(count)
+    }
+
+    /** 题材筛选规则（纯函数，单测覆盖）。 */
+    fun filterCategory(all: List<Puzzle>, category: PuzzleCategory): List<Puzzle> {
+        val usable = all.filter { it.steps <= MAX_STEPS }
+        return when (category) {
+            PuzzleCategory.MATE -> usable
+            // 中局：子力多、且需要多步入局（弃子强攻的典型形态）
+            PuzzleCategory.MIDDLEGAME -> usable.filter { it.pieceCount >= 16 && it.steps >= 4 }
+            // 残局：子力精简，练精确收束
+            PuzzleCategory.ENDGAME -> usable.filter { it.pieceCount <= 10 && it.steps >= 3 }
+        }
     }
 
     /** UCCI/ICCS 着法字符串（如 "h2e2"）→ 起终点（x=列0-8, y=行0-9，y=0 黑方底线）。 */

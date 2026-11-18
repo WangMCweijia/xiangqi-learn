@@ -25,6 +25,7 @@ import com.zfdang.chess.study.Puzzle
 import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.PuzzleJudge
 import com.zfdang.chess.study.ProgressTracker
+import com.zfdang.chess.study.RecipeEngine
 import com.zfdang.chess.study.StudyModule
 import com.zfdang.chess.study.StudySession
 import com.zfdang.chess.study.StudyStore
@@ -134,7 +135,8 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         val total = StudySession.puzzles.size
         val idx = StudySession.index + 1
         val theme = if (p.theme.isNotBlank()) " · ${p.theme}" else ""
-        titleView.text = "第 $idx/$total 题 · ${p.steps} 步杀$theme"
+        val moduleLabel = RecipeEngine.label(StudySession.module)
+        titleView.text = "$moduleLabel · 第 $idx/$total 题 · ${p.steps} 步杀$theme"
         statusView.text = "红先，找出正解着法完成连杀"
         controller.startFENGame(p.fen)
         android.util.Log.d(
