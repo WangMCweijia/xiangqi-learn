@@ -34,6 +34,9 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
     private var curClickTime: Long = 0
     private var lastClickTime: Long = 0
 
+    /** 已记录胜负的着法数，用于保证一局只记一次。 */
+    private var recordedOutcomeForHistorySize: Int = -1
+
     private lateinit var binding: ActivityGameBinding
     private lateinit var chessLayout: FrameLayout
 
@@ -448,6 +451,9 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             GameStatus.CHECKMATE -> {
                 message?.let { setStatusText(it) }
                 soundPlayer.checkmate()
+                // 将死时"该走子的一方"就是被将死的一方。人机对局中电脑执黑（见 GameController 自动走黑），
+                // 所以红方轮走被将死 = 用户输了。
+                recordGameOutcome(if (controller.isRedTurn()) 0.0 else 1.0)
             }
             GameStatus.SELECT -> {
                 message?.let { setStatusText(it) }
@@ -455,7 +461,10 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             }
             GameStatus.WIN -> message?.let { setStatusText(it) }
             GameStatus.LOSE -> message?.let { setStatusText(it) }
-            GameStatus.DRAW -> message?.let { setStatusText(it) }
+            GameStatus.DRAW -> {
+                message?.let { setStatusText(it) }
+                recordGameOutcome(0.5)
+            }
             GameStatus.ENGINE -> message?.let { setStatusText(it) }
             null -> TODO()
             GameStatus.MULTIPV -> {
@@ -477,12 +486,32 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             }
             GameStatus.UPDATEUI -> {
                 message?.let { setStatusText(message) }
+                // 新开一局：允许再次记录结果
+                recordedOutcomeForHistorySize = -1
                 // do nothing here
             }
         }
 
         // update history table
         updateGameHistory()
+    }
+
+    /**
+     * 记录一局的胜负（1.0 胜 / 0.5 和 / 0.0 负），驱动「实战近 10 盘胜率 → AI 档位」与等级校准。
+     * 不记录的话胜率永远为空，那套调档规则就是死代码。
+     */
+    private fun recordGameOutcome(result: Double) {
+        val key = controller.game.history.size
+        if (recordedOutcomeForHistorySize == key) return // 同一局可能连续回调多个终局事件
+        recordedOutcomeForHistorySize = key
+        try {
+            val store = com.zfdang.chess.study.StudyStore(this)
+            val state = com.zfdang.chess.study.ProgressTracker.recordGame(store.loadProgress(), result)
+            store.saveProgress(state)
+            Log.d("PlayActivity", "recorded game outcome=$result, total=${state.recentGames.size}")
+        } catch (e: Exception) {
+            Log.w("PlayActivity", "record game outcome failed", e)
+        }
     }
 
     // create fun to handle onbackpressed

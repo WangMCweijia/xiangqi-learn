@@ -118,8 +118,22 @@ class Settings(private val context: Context) {
     fun resolveAiTier(): com.zfdang.chess.study.AiTier? {
         if (ai_tier != "AUTO") return com.zfdang.chess.study.AiTier.fromName(ai_tier)
         return try {
-            val level = com.zfdang.chess.study.StudyStore(context).loadLevel()
-            if (level > 0) com.zfdang.chess.study.AiTier.fromStudyLevel(level) else null
+            val study = com.zfdang.chess.study.StudyStore(context)
+            val level = study.loadLevel()
+            if (level <= 0) return null
+            // 实战近 10 盘胜率再微调一档：连赢就加难度，连输就减难度，
+            // 否则"等级→档位"永远固定，对局手感不会跟着人走。
+            val winRate = try {
+                study.loadProgress().winRateLast10()
+            } catch (e: Exception) {
+                null
+            }
+            val delta = winRate?.let { com.zfdang.chess.study.RecipeEngine.aiTierDelta(it) } ?: 0
+            val effective = (level + delta).coerceIn(
+                com.zfdang.chess.study.LevelModel.MIN_LEVEL,
+                com.zfdang.chess.study.LevelModel.MAX_LEVEL,
+            )
+            com.zfdang.chess.study.AiTier.fromStudyLevel(effective)
         } catch (e: Exception) {
             null
         }

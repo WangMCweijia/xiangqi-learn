@@ -11,7 +11,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.content.res.AppCompatResources
 import com.zfdang.chess.GameActivity
 import com.zfdang.chess.R
+import com.zfdang.chess.Settings
 import com.zfdang.chess.study.DailyRecipe
+import com.zfdang.chess.study.LevelCalibrator
 import com.zfdang.chess.study.LevelModel
 import com.zfdang.chess.study.OpeningQuestions
 import com.zfdang.chess.study.PuzzleBank
@@ -77,7 +79,7 @@ class StudyHubActivity : AppCompatActivity() {
     }
 
     private fun render() {
-        val level = store.loadLevel()
+        var level = store.loadLevel()
         val levelText = findViewById<TextView>(R.id.hub_level)
         val assessCard = findViewById<LinearLayout>(R.id.hub_assess_card)
         val planCard = findViewById<LinearLayout>(R.id.hub_plan_card)
@@ -91,14 +93,28 @@ class StudyHubActivity : AppCompatActivity() {
             return
         }
 
+        // 等级自动校准：只有测评/自报能改等级的话，定完就永远不动，配方也就不会跟着水平走。
+        val today = LocalDate.now().toEpochDay()
+        var calibrationNote = ""
+        run {
+            var state = store.loadProgress()
+            val result = LevelCalibrator.calibrate(state, level, today)
+            if (result != null) {
+                level = result.newLevel
+                store.saveLevel(level)
+                state = ProgressTracker.noteLevelChange(state, today, result.delta)
+                store.saveProgress(state)
+                calibrationNote = "（${result.reason}）"
+            }
+        }
+
         reassess.visibility = LinearLayout.VISIBLE
 
         assessCard.visibility = LinearLayout.GONE
         planCard.visibility = LinearLayout.VISIBLE
-        levelText.text = "当前等级：${LevelModel.title(level)}（$level 级）"
+        levelText.text = "当前等级：${LevelModel.title(level)}（$level 级）$calibrationNote"
 
         // 每日配方：当日已生成则复用，否则重新计算。
-        val today = LocalDate.now().toEpochDay()
         var summary = ""
         if (store.loadRecipeDay() == today) {
             summary = store.loadRecipeSummary()
@@ -116,11 +132,28 @@ class StudyHubActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.hub_recipe).text = summary
 
-        // 训练数据小结。
+        // 训练数据小结：各模块近期正确率 / 实战胜率 / 当前生效的 AI 难度。
+        // 这几项原本都是死代码里算出来没人用的数字，现在摆到界面上，用户才看得出"配方在跟着水平变"。
         val state = store.loadProgress()
-        val mateRate = state.errorRate(StudyModule.MATE)
-        val mateLine = if (mateRate == null) "杀法：暂无记录" else "杀法：近期错误率 ${(mateRate * 100).toInt()}%"
-        findViewById<TextView>(R.id.hub_stats).text = mateLine
+        val moduleLines = listOf(StudyModule.MATE, StudyModule.MIDDLEGAME, StudyModule.ENDGAME, StudyModule.OPENING)
+            .mapNotNull { m -> state.errorRate(m)?.let { m to (1.0 - it) } }
+            .joinToString("　") { (m, acc) -> "${RecipeEngine.label(m)} ${(acc * 100).toInt()}%" }
+        val winRate = state.winRateLast10()
+        val winLine = if (winRate == null) {
+            "实战：暂无记录"
+        } else {
+            "实战胜率 ${(winRate * 100).toInt()}%（近 ${state.recentGames.size} 盘）"
+        }
+        val tierLine = try {
+            Settings(this).resolveAiTier()?.let { "AI 难度：${it.label}（深度 ${it.depth}）" } ?: "AI 难度：按手动设置"
+        } catch (e: Exception) {
+            "AI 难度：按手动设置"
+        }
+        findViewById<TextView>(R.id.hub_stats).text = listOfNotNull(
+            moduleLines.takeIf { it.isNotEmpty() }?.let { "近期正确率：$it" },
+            winLine,
+            tierLine,
+        ).joinToString("\n")
 
         // 题库可用性提示。
         findViewById<TextView>(R.id.hub_bank_hint).text =

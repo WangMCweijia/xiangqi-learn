@@ -363,7 +363,32 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         if (StudySession.hasNext()) {
             loadPuzzle(StudySession.current()!!)
         } else {
+            settleDueReviews()
             finish() // Hub 通过 StudySession.results 结算
+        }
+    }
+
+    /**
+     * 错题复习消账。
+     *
+     * recordAnswer 写错题只往队列里加，从不结算 —— 于是"今日到期错题 N 题"天天涨、
+     * 永远做不完，配方里的复习项就变成一句永远清不掉的废话。
+     * 这里在训练结束时按本次做题结果冲抵今日到期量（全对才毕业，否则推后 7 天）。
+     */
+    private fun settleDueReviews() {
+        if (StudySession.mode != StudySession.Mode.PRACTICE) return
+        if (StudySession.results.isEmpty()) return
+        try {
+            val store = StudyStore(this)
+            val today = LocalDate.now().toEpochDay()
+            var state = store.loadProgress()
+            val due = ProgressTracker.dueReviews(state, today)
+            if (due <= 0) return
+            val settled = minOf(StudySession.results.size, due)
+            state = ProgressTracker.settleReview(state, today, settled, StudySession.results.all { it })
+            store.saveProgress(state)
+        } catch (e: Exception) {
+            android.util.Log.w("PuzzleDebug", "settleDueReviews failed", e)
         }
     }
 

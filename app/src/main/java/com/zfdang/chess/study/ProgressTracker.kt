@@ -79,4 +79,8 @@ object ProgressTracker {
         if (state.lastLevelChangeDay == epochDay) return 0
         return direction
     }
+
+    /** 记录一次实际的等级调整，供次日守门判断。 */
+    fun noteLevelChange(state: ProgressState, epochDay: Long, direction: Int): ProgressState =
+        state.copy(lastLevelChangeDay = epochDay, lastLevelChangeDir = direction)
 }
