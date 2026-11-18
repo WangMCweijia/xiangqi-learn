@@ -38,7 +38,8 @@ class WeakPlayTest {
 
     @Test
     fun `always takes own mate`() {
-        val cands = listOf(pv(50), pv(30000 - 100, isMate = true, first = "e6e9"), pv(-10))
+        // 引擎输出 score mate N 中 N 为 mate 距离（1=一步杀），非已换算的厘兵分
+        val cands = listOf(pv(50), pv(1, isMate = true, first = "e6e9"), pv(-10))
         for (i in 1..20) {
             assertEquals("e6e9", WeakPlay.pickUcci(cands, 60, fixed))
         }
@@ -47,7 +48,7 @@ class WeakPlayTest {
     @Test
     fun `never walks into forced mate while alternatives exist`() {
         // 送杀候选(-mate)分值表面最高(comparable 会把它算成很低)，验证不被选中
-        val hangMate = pv(-30000 + 100, isMate = true, first = "a0a1")
+        val hangMate = pv(-1, isMate = true, first = "a0a1")
         val safe1 = pv(100, first = "b0c2")
         val safe2 = pv(60, first = "c3e2")
         val cands = listOf(hangMate, safe1, safe2)
