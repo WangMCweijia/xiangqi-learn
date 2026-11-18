@@ -138,8 +138,9 @@ class StudyHubActivity : AppCompatActivity() {
         levelText.text = "当前等级：${LevelModel.title(level)}（$level 级）$calibrationNote"
 
         // 每日配方：当日已生成则复用，否则重新计算。
+        // 但等级刚自动校准过时必须重算 —— 否则配方还是旧等级的配比，"动态调整"等于白调。
         var summary = ""
-        if (store.loadRecipeDay() == today) {
+        if (store.loadRecipeDay() == today && calibrationNote.isEmpty()) {
             summary = store.loadRecipeSummary()
         } else {
             val state = store.loadProgress()
