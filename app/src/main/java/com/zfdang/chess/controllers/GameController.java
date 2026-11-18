@@ -164,6 +164,14 @@ public class GameController implements EngineListener, SearchListener {
         isAutoPlay = !isAutoPlay;
     }
 
+    /**
+     * 外部强制切换等待状态（训练/解题界面的脚本走子用）。
+     * @param waitForUser true = 等待用户落子；false = 等待引擎（脚本）走子
+     */
+    public synchronized void setWaitForUser(boolean waitForUser) {
+        state = waitForUser ? ControllerState.WAITING_FOR_USER : ControllerState.WAITING_FOR_ENGINE;
+    }
+
     public boolean isRedTurn() {
         return state == ControllerState.WAITING_FOR_USER;
     }

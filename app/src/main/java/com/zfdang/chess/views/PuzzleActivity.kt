@@ -161,14 +161,14 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
             val (fx, fy) = PuzzleBank.positionFromUcci(defense)
             val (tx, ty) = PuzzleBank.targetFromUcci(defense)
             scripted = true
-            controller.state = GameController.ControllerState.WAITING_FOR_ENGINE
+            controller.setWaitForUser(false)
             controller.game.setStartPos(Position(fx, fy))
             controller.game.setEndPos(Position(tx, ty))
             controller.doMoveAndUpdateStatus(null)
             scripted = false
             solutionIdx += 1
             awaitingDefense = false
-            controller.state = GameController.ControllerState.WAITING_FOR_USER
+            controller.setWaitForUser(true)
             if (solutionIdx < puzzle.solution.size) {
                 statusView.text = "继续找正解着法"
             }
@@ -220,8 +220,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         val (tx, ty) = PuzzleBank.targetFromUcci(move)
         val isAttacker = solutionIdx % 2 == 0
         scripted = true
-        controller.state =
-            if (isAttacker) GameController.ControllerState.WAITING_FOR_USER else GameController.ControllerState.WAITING_FOR_ENGINE
+        controller.setWaitForUser(isAttacker)
         controller.game.setStartPos(Position(fx, fy))
         controller.game.setEndPos(Position(tx, ty))
         controller.doMoveAndUpdateStatus(null)
