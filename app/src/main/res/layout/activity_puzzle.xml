@@ -48,7 +48,14 @@
             android:layout_weight="1"
             android:layout_marginEnd="6dp"
             android:text="提示"
-            android:textSize="14sp"/>
+            android:textSize="14sp"
+            android:minWidth="0dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="10sp"
+            android:autoSizeMaxTextSize="14sp"/>
 
         <Button
             android:id="@+id/puzzle_reveal"
@@ -58,7 +65,14 @@
             android:layout_marginStart="6dp"
             android:layout_marginEnd="6dp"
             android:text="看答案"
-            android:textSize="14sp"/>
+            android:textSize="14sp"
+            android:minWidth="0dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="10sp"
+            android:autoSizeMaxTextSize="14sp"/>
 
         <Button
             android:id="@+id/puzzle_next"
@@ -68,6 +82,13 @@
             android:layout_marginStart="6dp"
             android:text="下一题"
             android:textSize="14sp"
+            android:minWidth="0dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="10sp"
+            android:autoSizeMaxTextSize="14sp"
             android:visibility="gone"/>
 
         <Button
@@ -77,6 +98,13 @@
             android:layout_weight="1"
             android:layout_marginStart="6dp"
             android:text="退出"
-            android:textSize="14sp"/>
+            android:textSize="14sp"
+            android:minWidth="0dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="10sp"
+            android:autoSizeMaxTextSize="14sp"/>
     </LinearLayout>
 </LinearLayout>

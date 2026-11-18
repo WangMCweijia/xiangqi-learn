@@ -120,7 +120,13 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         usedHint = false
         revealed = false
         finished = false
+        // 脚本走子/防守播放的残留标志会让新题的棋盘完全点不动（用户报"第二题点不了子"），逐题清零。
+        scripted = false
+        awaitingDefense = false
+        undoing = false
         nextButton.visibility = View.GONE
+        hintButton.visibility = View.VISIBLE
+        revealButton.visibility = View.VISIBLE
         // 测评模式下按钮保持可点、点击时提示原因（禁用态无任何反馈，容易被当成 bug）；
         // 真正的功能拦截在 onClick 里做。
         hintButton.isEnabled = true
@@ -244,12 +250,24 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     private fun onSolved() {
         solved = true
         finished = true
+        scripted = false
+        awaitingDefense = false
         StudySession.record(!revealed && !usedHint)
         recordToStore(!revealed && !usedHint)
         statusView.text = "解题成功！${puzzle.steps} 步连杀"
-        nextButton.visibility = View.VISIBLE
-        nextButton.text = if (StudySession.hasNext()) "下一题" else "完成"
+        showNextOnly(if (StudySession.hasNext()) "下一题" else "完成")
         soundPlayer.checkmate()
+    }
+
+    /**
+     * 一题结束（答对或演示完）后只留「下一题」和「退出」。
+     * 提示/看答案此时已无用，四个按钮挤在一行会把文字压成两行。
+     */
+    private fun showNextOnly(label: String) {
+        hintButton.visibility = View.GONE
+        revealButton.visibility = View.GONE
+        nextButton.visibility = View.VISIBLE
+        nextButton.text = label
     }
 
     /** 训练模式下实时记进度；测评模式由 Hub 结算。 */
@@ -275,11 +293,11 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         val move = puzzle.solution.getOrNull(solutionIdx)
         if (move == null) {
             finished = true
+            scripted = false
             statusView.text = "正解演示完毕"
             recordToStore(false)
             StudySession.record(false)
-            nextButton.visibility = View.VISIBLE
-            nextButton.text = if (StudySession.hasNext()) "下一题" else "完成"
+            showNextOnly(if (StudySession.hasNext()) "下一题" else "完成")
             return
         }
         val (fx, fy) = PuzzleBank.positionFromUcci(move)
@@ -294,11 +312,11 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         // 已杀完就结束演示：题库尾部常残留一步"杀后着法"，继续播会撞上"已将死，只能悔棋"
         if (controller.game.isGameOver) {
             finished = true
+            scripted = false
             statusView.text = "正解演示完毕"
             recordToStore(false)
             StudySession.record(false)
-            nextButton.visibility = View.VISIBLE
-            nextButton.text = if (StudySession.hasNext()) "下一题" else "完成"
+            showNextOnly(if (StudySession.hasNext()) "下一题" else "完成")
             return
         }
         handler.postDelayed({ if (!isDestroyed && !isFinishing && !finished) playNextSolutionMove() }, 900)
