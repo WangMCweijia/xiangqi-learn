@@ -81,6 +81,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
 
         controller = GameController(this)
         chessView = ChessView(this, controller)
+        chessView.showTurnIndicator = false // 边缘轮次帅图标会与棋子混淆，解题界面隐藏
         chessLayout.addView(chessView)
         chessView.setOnTouchListener(this)
         soundPlayer = SoundPlayer(this, controller)
@@ -111,8 +112,10 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         revealed = false
         finished = false
         nextButton.visibility = View.GONE
-        hintButton.isEnabled = StudySession.mode == StudySession.Mode.PRACTICE
-        revealButton.isEnabled = StudySession.mode == StudySession.Mode.PRACTICE
+        // 测评模式下按钮保持可点、点击时提示原因（禁用态无任何反馈，容易被当成 bug）；
+        // 真正的功能拦截在 onClick 里做。
+        hintButton.isEnabled = true
+        revealButton.isEnabled = true
         val total = StudySession.puzzles.size
         val idx = StudySession.index + 1
         val theme = if (p.theme.isNotBlank()) " · ${p.theme}" else ""
@@ -142,13 +145,24 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
                 scheduleDefenseMove()
             }
         } else {
-            statusView.text = "这一步不对，再想想（已悔棋）"
-            handler.postDelayed({
-                if (!finished && !isDestroyed) {
-                    controller.stepBack()
-                    statusView.text = "重新找正解着法"
-                }
-            }, 900)
+            if (StudySession.mode == StudySession.Mode.ASSESSMENT) {
+                // 测评：答错一次即判错，演示正解后自动进入下一题（不能无限重试，否则流程卡死）
+                statusView.text = "这步不对。本题记错，演示正解后继续…"
+                handler.postDelayed({
+                    if (!isDestroyed && !isFinishing) {
+                        controller.stepBack()
+                        revealSolution()
+                    }
+                }, 800)
+            } else {
+                statusView.text = "这一步不对，再想想（已悔棋）"
+                handler.postDelayed({
+                    if (!finished && !isDestroyed) {
+                        controller.stepBack()
+                        statusView.text = "重新找正解着法"
+                    }
+                }, 900)
+            }
         }
     }
 
@@ -229,15 +243,26 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     }
 
     override fun onClick(v: View?) {
+        val isAssessment = StudySession.mode == StudySession.Mode.ASSESSMENT
         when (v) {
             hintButton -> {
+                if (isAssessment) {
+                    statusView.text = "测评模式不提供提示，训练模式可用"
+                    return
+                }
                 usedHint = true
                 val expected = puzzle.solution.getOrNull(solutionIdx) ?: return
                 val (fx, fy) = PuzzleBank.positionFromUcci(expected)
                 controller.game.setStartPos(Position(fx, fy))
                 statusView.text = "提示：走被选中的这颗子（已计入提示）"
             }
-            revealButton -> revealSolution()
+            revealButton -> {
+                if (isAssessment) {
+                    statusView.text = "测评模式不能看答案"
+                    return
+                }
+                revealSolution()
+            }
             nextButton -> onNext()
             findViewById<Button>(R.id.puzzle_exit) -> finish()
         }

@@ -184,7 +184,13 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
         }
     }
 
+    /** 是否在棋盘边缘显示轮次指示图标（帅/将）。解题界面会隐藏，避免被误认为棋子。 */
+    public boolean showTurnIndicator = true;
+
     private void showControllerState(Canvas canvas) {
+        if (!showTurnIndicator) {
+            return;
+        }
         int targetSize = Scale(30);
         int xOffset = Scale(BOARD_GRID_INTERVAL * 4 + 45);
         tmpDestRect.set(destBoardRect.centerX() - targetSize + xOffset, destBoardRect.centerY() - targetSize,
