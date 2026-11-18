@@ -17,6 +17,7 @@ import com.zfdang.chess.gamelogic.Rule;
 import com.zfdang.chess.openbook.BHOpenBook;
 import com.zfdang.chess.openbook.BookData;
 import com.zfdang.chess.openbook.OpenBook;
+import com.zfdang.chess.study.PuzzleJudge;
 
 import org.jetbrains.annotations.NotNull;
 import org.petero.droidfish.player.ComputerPlayer;
@@ -70,6 +71,8 @@ public class GameController implements EngineListener, SearchListener {
 
     private ControllerListener gui = null;
     protected volatile List<PvInfo> multiPVs = Collections.emptyList();
+    /** multiPVs 属于哪一次搜索。核验时要求它和 bestmove 的 searchId 一致，避免读到上一轮的残留 PV。 */
+    private volatile int multiPVsSearchId = -1;
     protected List<PvInfo> suggestedPVs = Collections.emptyList();
 
     BHOpenBook bhBook = null;
@@ -84,6 +87,8 @@ public class GameController implements EngineListener, SearchListener {
         synchronized (pvLock) {
             closed = true;
         }
+        // 关闭后不会再有任何回调，别让调用方一直等
+        pendingMateVerify = null;
         mainHandler.removeCallbacksAndMessages(null);
         if (player != null) player.close();
     }
@@ -92,6 +97,48 @@ public class GameController implements EngineListener, SearchListener {
     public volatile ControllerState preEvalState;
     // 正在被评估的局面，评估结果写回到它上面
     private volatile Board evalBoard = null;
+
+    /**
+     * 解题核验的回调：见 verifyMateForRed()。
+     *
+     * 一次搜索的结果用两种方式给出结论：
+     * - matingForRed：PV 第一行是 mate 且分数为负（黑方被将死）⇒ 红方仍能强制成杀；
+     * - bestDefense：引擎认为黑方最顽强的应着（UCCI），解题界面直接拿它当防守播。
+     */
+    public interface MateVerifyCallback {
+        void onMateVerified(boolean matingForRed, String bestDefense);
+    }
+
+    /** 正在等核验结果的回调；null = 没有待处理的核验请求。 */
+    private volatile MateVerifyCallback pendingMateVerify = null;
+
+    /**
+     * 解题界面的"另解核验"：当前局面（用户刚走完，轮到黑方）红方是否仍能强制成杀。
+     *
+     * 为什么要它：题库正解只是引擎首选，杀法题普遍多解。用户走了同样能杀的另一步，
+     * 只按正解字串比对就会判错并悔棋 —— 这是"正确解法也提示错误"的根源。
+     * 引擎的 mate 分值是证明过的胜负结论（不是评估值），所以这里不会把错的判对。
+     *
+     * 必须用固定 movetime 的 go 命令：跟随 AI 难度档会拿到 depth 4 这种浅搜（证不出杀），
+     * go infinite 则永不返回。
+     *
+     * @return false = 状态不对/引擎不可用，调用方按原逻辑判错（不要等回调）
+     */
+    public synchronized boolean verifyMateForRed(MateVerifyCallback cb) {
+        if (closed || game == null || player == null || cb == null) return false;
+        if (state != ControllerState.WAITING_FOR_ENGINE) {
+            // 只有"红方刚走完、轮到黑方"时才需要核验
+            Log.d("GameController", "verifyMateForRed skipped, state=" + state);
+            return false;
+        }
+        pendingMateVerify = cb;
+        state = ControllerState.WAITING_FOR_ENGINE_BESTMV;
+        queueSearch(1, MATE_VERIFY_GO_CMD);
+        return true;
+    }
+
+    /** 核验用的 go 命令：1.5 秒足够证出练习题的杀法，又不会让界面等太久。 */
+    private static final String MATE_VERIFY_GO_CMD = "go movetime 1500";
 
     public Settings settings = null;
 
@@ -343,6 +390,11 @@ public class GameController implements EngineListener, SearchListener {
      * 以初始局面+着法历史的方式发起搜索请求，便于引擎识别重复局面
      */
     private void queueSearch(int numPV) {
+        queueSearch(numPV, null);
+    }
+
+    /** @param goCmdOverride 本次搜索专用的 go 命令，null = 用全局设置 */
+    private void queueSearch(int numPV, String goCmdOverride) {
         searchStartTime = System.currentTimeMillis();
         Board startBoard = game.history.isEmpty() ? game.currentBoard : game.history.get(0).move.board;
         SearchRequest sr = SearchRequest.searchRequest(
@@ -354,6 +406,7 @@ public class GameController implements EngineListener, SearchListener {
                 false,
                 engineName,
                 numPV);
+        sr.setGoCmdOverride(goCmdOverride);
         player.queueSearchRequest(sr);
     }
 
@@ -598,6 +651,13 @@ public class GameController implements EngineListener, SearchListener {
     @Override
     public void reportEngineError(String errMsg) {
         Log.d("GameController", "Engine error: " + errMsg);
+        // 核验请求等不到结果会让界面一直卡在"核验中"，这里直接把它判成未确认
+        MateVerifyCallback verify = pendingMateVerify;
+        pendingMateVerify = null;
+        if (verify != null) {
+            if (gui != null) gui.runOnUIThread(() -> verify.onMateVerified(false, null));
+            else verify.onMateVerified(false, null);
+        }
         if (closed) return;
         mainHandler.post(() -> {
             if (closed) return;
@@ -635,6 +695,7 @@ public class GameController implements EngineListener, SearchListener {
         synchronized (pvLock) {
             if (closed) return;
             multiPVs = Collections.unmodifiableList(new ArrayList<>(pvInfos));
+            multiPVsSearchId = id;
         }
         Log.d("GameController", "PV: " + multiPVs);
     }
@@ -656,6 +717,30 @@ public class GameController implements EngineListener, SearchListener {
 
         Log.d("GameController", "Search result: bestMove=" + bestMove + ", nextPonderMove=" + nextPonderMove);
         searchEndTime = System.currentTimeMillis();
+
+        // 解题核验优先：这次搜索是我们自己发起的，结果直接交给回调，不要走电脑走棋那条路
+        MateVerifyCallback verify = pendingMateVerify;
+        if (verify != null) {
+            pendingMateVerify = null;
+            state = ControllerState.WAITING_FOR_ENGINE;
+            boolean mating = false;
+            List<PvInfo> snapshot = multiPVs;
+            if (snapshot != null && !snapshot.isEmpty() && snapshot.get(0) != null
+                    && multiPVsSearchId == searchId) {
+                PvInfo top = snapshot.get(0);
+                mating = PuzzleJudge.INSTANCE.engineProvesRedMate(top.isMate(), top.getScore());
+            }
+            Log.d("GameController", "Mate verify: mating=" + mating + ", bestDefense=" + bestMove);
+            // 回调里可能要摆子（走防守），放到 UI 线程上做，和 movePiece 串行
+            final boolean matingResult = mating;
+            final String defense = bestMove;
+            if (gui != null) {
+                gui.runOnUIThread(() -> verify.onMateVerified(matingResult, defense));
+            } else {
+                verify.onMateVerified(matingResult, defense);
+            }
+            return;
+        }
 
         if (state == ControllerState.WAITING_FOR_USER_MULTIPV) {
             // 红方寻求帮助

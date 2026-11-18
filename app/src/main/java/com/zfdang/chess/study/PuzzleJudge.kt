@@ -3,30 +3,59 @@ package com.zfdang.chess.study
 /**
  * 解题判定（纯逻辑，便于单测）。
  *
- * 关键约定：只要攻方这步**把对方将死/困毙**，就算解题成功 —— 不要求与题库正解字串完全一致。
- * 原因有二：
- * 1. 杀法题普遍存在多解，正解只是引擎首选；
- * 2. 旧题库（v1）部分题目的 solution 与局面不自洽（坐标错位），严格比对会让正确着法被判错并悔棋。
+ * 三层容忍度，逐级放宽：
+ * 1. 这步直接把对方将死/困毙 ⇒ 通过（杀法题普遍多解，正解只是引擎首选）；
+ * 2. 与题库正解一致 ⇒ 通过（快速路，不惊动引擎）；
+ * 3. 都不是 ⇒ 不判错，而是请引擎确认"红方是否仍能强制成杀"（[ASK_ENGINE]）。
+ *
+ * 第 3 层是"正确解法也提示错误"的根治手段：题库里那三条备选线只覆盖了约四成题，
+ * 靠枚举线永远补不全；而 mate 分值是引擎证明过的结论，放宽判定也不会把错的判对。
  */
 object PuzzleJudge {
 
-    /**
-     * @param expected 题库正解里这一步应有的着法（UCCI），可能为 null（数据缺失）
-     * @param actual 用户实际走的着法（UCCI）
-     * @param attackerStep 当前是否轮到攻方（解题者）走
-     * @param deliveredMate 走完这步后局面是否已终局（将死/困毙）
-     */
-    fun isAccepted(expected: String?, actual: String?, attackerStep: Boolean, deliveredMate: Boolean): Boolean {
-        if (actual == null) return false
-        if (attackerStep && deliveredMate) return true
-        return expected != null && actual == expected
+    /** 一次落子该怎么处理。 */
+    enum class Verdict {
+        /** 通过：与正解一致，或这步已将死/困毙。 */
+        ACCEPT,
+
+        /** 不判错也不放过：请引擎核验是否仍能成杀。 */
+        ASK_ENGINE,
+
+        /** 防守方着法（题库脚本或引擎出的），不参与判定。 */
+        IGNORE,
     }
 
     /**
-     * 这步被接受之后，整条正解是否已经走完。
-     * 将死即结束（题库里可能还带着杀后的防守着法，不能继续播）。
+     * @param expected 题库正解里这一步应有的着法（UCCI），可能为 null（数据缺失/正解已走完）
+     * @param actual 用户实际走的着法（UCCI）
+     * @param attackerStep 当前是否轮到攻方（解题者）走
+     * @param deliveredMate 走完这步后局面是否已终局（将死/困毙）
+     * @param engineDriven 是否已进入引擎应招模式（此时题库正解与局面不再对应，只能靠引擎核验）
      */
-    fun isLineFinished(deliveredMate: Boolean, nextIndex: Int, solutionSize: Int): Boolean {
-        return deliveredMate || nextIndex >= solutionSize
+    fun classify(
+        expected: String?,
+        actual: String?,
+        attackerStep: Boolean,
+        deliveredMate: Boolean,
+        engineDriven: Boolean = false,
+    ): Verdict {
+        if (actual == null) return Verdict.IGNORE
+        if (!attackerStep) return Verdict.IGNORE
+        if (deliveredMate) return Verdict.ACCEPT
+        if (!engineDriven && expected != null && expected == actual) return Verdict.ACCEPT
+        return Verdict.ASK_ENGINE
+    }
+
+    /**
+     * 引擎核验结果是否证明"红方仍能强制成杀"。
+     *
+     * UCI 的 score 是**轮到走的一方**视角。用户刚走完，轮到黑方，
+     * 所以 `score mate` 且分值为负 ⇔ 黑方被将死 ⇔ 红方的这步仍然成立。
+     *
+     * 注意：只认 mate 分值，不认大幅评估值 —— 评估再高也不等于已经算清杀棋，
+     * 用评估值放宽判定会把错的着法判对。
+     */
+    fun engineProvesRedMate(isMate: Boolean, score: Int): Boolean {
+        return isMate && score < 0
     }
 }

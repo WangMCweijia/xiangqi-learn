@@ -34,6 +34,16 @@ public class SearchRequest {
     ArrayList<Move> searchMoves; // Moves to search, or null to search all moves
 
     /**
+     * 本次搜索要用的 go 命令（完整命令，如 "go movetime 1500"），null = 用全局设置。
+     *
+     * 解题核验不能跟随"AI 难度档"的浅深度（弱手档可能只搜 depth 4，根本证不出杀），
+     * 也不该用 go infinite（永不返回，界面会一直等）。
+     */
+    String goCmdOverride;
+
+    public void setGoCmdOverride(String cmd) { this.goCmdOverride = cmd; }
+
+    /**
      * Create a request to start an engine.
      *
      * @param id     Search ID.

@@ -63,6 +63,11 @@ jobs:
         # 门禁：最后一着之后黑方必须无着可走（将死或困毙），否则是假题
         run: python3 tools/pipe/check_mate.py app/src/main/assets/study/puzzles_mate.json
 
+      - name: Verify alternative solution lines really mate
+        # 门禁：多解备选线要么真能杀，要么不许留在题库里。
+        # 原来 2232 条备选线里有 1533 条是走不完/末尾不终结的残线，留着就是骗人。
+        run: python3 tools/pipe/verify_alts.py app/src/main/assets/study/puzzles_mate.json
+
       - name: Test, lint and build APKs
         # bundleRelease (AAB) omitted: bundletool's peak heap was OOM-killing the 7 GB runner.
         run: ./gradlew testArmv8-DebugUnitTest testArmv8-dotprod-DebugUnitTest lintArmv8-Debug assembleRelease --stacktrace

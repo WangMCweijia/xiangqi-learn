@@ -361,10 +361,10 @@ public class ComputerPlayer {
             // 这里的命令可以根据需要设置
             // https://github.com/official-pikafish/Pikafish/wiki/UCI-&-Commands#standard-commands
             if(gameController!= null && gameController.settings != null) {
-                goCmd.append(gameController.settings.getGoCmd());
+                goCmd.append(sr.goCmdOverride != null ? sr.goCmdOverride : gameController.settings.getGoCmd());
             } else {
                 // default
-                goCmd.append("go depth 20");
+                goCmd.append(sr.goCmdOverride != null ? sr.goCmdOverride : "go depth 20");
             }
 
             // 分级弱手：扩 MultiPV 供抽签（弱手档由 Settings.resolveAiTier 决定）

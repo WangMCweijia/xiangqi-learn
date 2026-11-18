@@ -57,4 +57,13 @@ public class GameControllerTest {
         controller.notifyEvalResult(1, 2f);
         assertSame(beforeClose, controller.multiPVs);
     }
+
+    /**
+     * 引擎/局面不可用时核验必须立刻返回 false：界面据此按"判错"处理，
+     * 而不是干等一个永远不来的回调（否则每题都卡在"核验中"）。
+     */
+    @Test public void mateVerifyFailsFastWhenEngineUnavailable() {
+        GameController controller = new GameController(null, null);
+        assertFalse(controller.verifyMateForRed((mating, defense) -> fail("不应有回调")));
+    }
 }

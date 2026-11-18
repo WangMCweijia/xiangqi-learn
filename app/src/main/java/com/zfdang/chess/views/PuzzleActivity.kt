@@ -37,6 +37,12 @@ import java.time.LocalDate
  *
  * 交互：走对 → 自动播放防守着 → 继续；走错 → 提示后自动悔棋重试；
  * 完成一题 → 弹结果，进入下一题；整场结束 → 回调（测评计分 / 训练记进度）。
+ *
+ * 判定分两条路：
+ * 1. 快速路：着法与题库正解一致，或这步直接把对方将死/困毙 → 立即通过，不惊动引擎；
+ * 2. 核验路：着法与正解不同，就先让引擎确认"红方是否仍能强制成杀"，确认了才通过，
+ *    之后的防守改由引擎出最顽强应着（engineDriven）。杀法题普遍多解，
+ *    只按正解字串比对会把人走了同样能杀的另一步判成错误。
  */
 class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerListener, View.OnClickListener {
 
@@ -68,6 +74,19 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
      * 造成连环悔棋（用户看到"走对了也一直回退"的根源之一）。
      */
     private var undoing = false
+    /** 正在等引擎核验"这步是不是仍然成杀"。期间禁止落子，也防止重复发起。 */
+    private var verifying = false
+    /**
+     * 已进入引擎应招模式：用户走了题库正解之外的着法（引擎确认仍能杀），
+     * 之后每一步都由引擎核验 + 引擎出防守着，题库 PV 不再参与判定。
+     */
+    private var engineDriven = false
+    /**
+     * 局面代次：换题/看答案重置局面时自增。
+     * 延迟任务（防守着法、引擎核验回调）都记着自己那一代，
+     * 局面已经换掉就直接作废 —— 否则会在新局面上补一手旧着法。
+     */
+    private var gen = 0
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -125,6 +144,9 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         scripted = false
         awaitingDefense = false
         undoing = false
+        verifying = false
+        engineDriven = false
+        gen += 1
         nextButton.visibility = View.GONE
         hintButton.visibility = View.VISIBLE
         revealButton.visibility = View.VISIBLE
@@ -157,49 +179,171 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     private fun validateLastMove() {
         if (undoing) return
         val last = controller.game.history.lastOrNull() ?: return
-        val attackerStep = solutionIdx % 2 == 0
-        // 把对方将死/困毙即算解出：多解、旧题库错解都不会把正确着法判错
+        // 攻守判定用着法历史的奇偶（红先，第 0 着是攻方），比 solutionIdx 可靠：
+        // 一旦改走引擎应招，solutionIdx 与真实局面就不再一一对应了。
+        val attackerStep = controller.game.history.size % 2 == 1
         val deliveredMate = attackerStep && controller.game.isGameOver
+        // 把对方将死/困毙即算解出：多解、旧题库错解都不会把正确着法判错
         val expected = puzzle.solution.getOrNull(solutionIdx)
+        val actual = last.ucciString
         val played = controller.game.history.joinToString(",") { it.ucciString }
         android.util.Log.d(
             "PuzzleDebug",
             "validate idx=$solutionIdx attacker=$attackerStep expected=$expected " +
-                "actual=${last.ucciString} over=${controller.game.isGameOver} hist=$played"
+                "actual=$actual over=${controller.game.isGameOver} driven=$engineDriven hist=$played"
         )
-        if (expected == null) {
-            // 正解已播完（题库题解被截断的历史遗留），用户自己杀成了也算解出
-            if (deliveredMate) onSolved()
+        if (!attackerStep) return // 防守着法（题库脚本或引擎出的），无需判定
+        when (PuzzleJudge.classify(expected, actual, attackerStep, deliveredMate, engineDriven)) {
+            PuzzleJudge.Verdict.ACCEPT -> {
+                if (!deliveredMate && !engineDriven && expected != null && expected == actual) {
+                    solutionIdx += 1
+                    statusView.text = "正确！看防守方应对…"
+                    scheduleDefenseMove()
+                } else {
+                    // 将死即解出：多解、旧题库错解都不会把正确着法判错
+                    android.util.Log.d("PuzzleDebug", "solved by mate, move=$actual driven=$engineDriven")
+                    onSolved()
+                }
+            }
+            // 与正解不同（或已进入引擎应招）：先问引擎这步是否仍能成杀，别急着判错
+            PuzzleJudge.Verdict.ASK_ENGINE -> requestEngineVerdict()
+            PuzzleJudge.Verdict.IGNORE -> {}
+        }
+    }
+
+    /**
+     * 请引擎确认"当前局面红方是否仍能强制成杀"。
+     * 确认通过 → 进入 [engineDriven]，防守交给引擎；否则按原逻辑判错。
+     */
+    private fun requestEngineVerdict() {
+        statusView.text = "这步不在题库正解里，正在核验是否同样成杀…"
+        withEngineVerdict(
+            onVerdict = { mating, defense ->
+                if (mating) {
+                    android.util.Log.d("PuzzleDebug", "engine confirmed mating, defense=$defense")
+                    engineDriven = true
+                    statusView.text = "这步同样能成杀（引擎已确认），继续收杀"
+                    playEngineDefense(defense)
+                } else {
+                    android.util.Log.d("PuzzleDebug", "engine denied mating, defense=$defense")
+                    onWrongMove()
+                }
+            },
+            onFail = { onWrongMove() },
+        )
+    }
+
+    /**
+     * 题库这条防守线走不出来（数据异常）时，改由引擎应招，别让用户卡死在这道题上。
+     */
+    private fun askEngineDefense() {
+        statusView.text = "题库这条防守线走不出来，改由引擎应招…"
+        withEngineVerdict(
+            onVerdict = { _, defense ->
+                engineDriven = true
+                if (defense == null || defense.length < 4) {
+                    statusView.text = "引擎没给出应对着法，点\"看答案\"继续这一题"
+                } else {
+                    playEngineDefense(defense)
+                }
+            },
+            onFail = { statusView.text = "题库这道题的防守数据异常，点\"看答案\"继续" },
+        )
+    }
+
+    /**
+     * 发起一次引擎核验，代管 verifying/awaitingDefense 两个标志与看门狗。
+     * 引擎不可用或超时（[VERDICT_TIMEOUT_MS]）走 [onFail]，界面不会卡在"核验中"。
+     */
+    private fun withEngineVerdict(onVerdict: (mating: Boolean, defense: String?) -> Unit, onFail: () -> Unit) {
+        if (verifying || finished) return
+        verifying = true
+        awaitingDefense = true
+        val myGen = gen
+        var handled = false
+        val settle: (Boolean, String?) -> Unit = { mating, defense ->
+            if (!handled && myGen == gen) {
+                handled = true
+                verifying = false
+                awaitingDefense = false
+                if (!isDestroyed && !isFinishing) onVerdict(mating, defense)
+            }
+        }
+        val started = controller.verifyMateForRed { mating, defense -> settle(mating, defense) }
+        if (!started) {
+            handled = true
+            verifying = false
+            awaitingDefense = false
+            onFail()
             return
         }
-        if (PuzzleJudge.isAccepted(expected, last.ucciString, attackerStep, deliveredMate)) {
-            solutionIdx += 1
-            if (PuzzleJudge.isLineFinished(deliveredMate, solutionIdx, puzzle.solution.size)) {
-                onSolved()
-            } else {
-                statusView.text = "正确！看防守方应对…"
-                scheduleDefenseMove()
+        handler.postDelayed({
+            if (!handled && myGen == gen) {
+                handled = true
+                verifying = false
+                awaitingDefense = false
+                android.util.Log.d("PuzzleDebug", "engine verdict timeout")
+                onFail()
             }
+        }, VERDICT_TIMEOUT_MS)
+    }
+
+    /** 判错后的处理：测评直接演示答案进下一题，训练悔棋重试。 */
+    private fun onWrongMove() {
+        if (finished) return
+        if (StudySession.mode == StudySession.Mode.ASSESSMENT) {
+            // 测评：答错一次即判错，演示正解后自动进入下一题（不能无限重试，否则流程卡死）
+            statusView.text = "这步不对。本题记错，演示正解后继续…"
+            handler.postDelayed({
+                if (!isDestroyed && !isFinishing) {
+                    undoOnePly()
+                    revealSolution()
+                }
+            }, 800)
         } else {
-            if (StudySession.mode == StudySession.Mode.ASSESSMENT) {
-                // 测评：答错一次即判错，演示正解后自动进入下一题（不能无限重试，否则流程卡死）
-                statusView.text = "这步不对。本题记错，演示正解后继续…"
-                handler.postDelayed({
-                    if (!isDestroyed && !isFinishing) {
-                        undoOnePly()
-                        revealSolution()
-                    }
-                }, 800)
-            } else {
-                statusView.text = "这一步不对，再想想（已悔棋）"
-                handler.postDelayed({
-                    if (!finished && !isDestroyed) {
-                        undoOnePly()
-                        statusView.text = "重新找正解着法"
-                    }
-                }, 900)
-            }
+            statusView.text = "这一步不对，再想想（已悔棋）"
+            handler.postDelayed({
+                if (!finished && !isDestroyed) {
+                    undoOnePly()
+                    statusView.text = "重新找正解着法"
+                }
+            }, 900)
         }
+    }
+
+    /** 引擎应招模式下的防守着法（引擎给出的最顽强应着）。 */
+    private fun playEngineDefense(defense: String?) {
+        if (finished) return
+        if (controller.game.isGameOver) {
+            onSolved()
+            return
+        }
+        if (defense == null || defense.length < 4) {
+            statusView.text = "引擎没给出应对着法，点\"看答案\"继续这一题"
+            return
+        }
+        awaitingDefense = true
+        val myGen = gen
+        handler.postDelayed({
+            if (finished || isDestroyed || isFinishing || myGen != gen) return@postDelayed
+            val (fx, fy) = PuzzleBank.positionFromUcci(defense)
+            val (tx, ty) = PuzzleBank.targetFromUcci(defense)
+            val before = controller.game.history.size
+            scripted = true
+            controller.setWaitForUser(false)
+            controller.game.setStartPos(Position(fx, fy))
+            controller.game.setEndPos(Position(tx, ty))
+            controller.doMoveAndUpdateStatus(null)
+            scripted = false
+            awaitingDefense = false
+            controller.setWaitForUser(true)
+            if (controller.game.history.size == before) {
+                android.util.Log.d("PuzzleDebug", "engine defense blocked move=$defense")
+                statusView.text = "引擎给出的应对走不出来，点\"看答案\"继续"
+                return@postDelayed
+            }
+            statusView.text = "继续找杀着（防守由引擎应招）"
+        }, 500)
     }
 
     /** 悔一步；期间屏蔽 stepBack 自己触发的 MOVE 事件，避免连环悔棋。 */
@@ -219,11 +363,18 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
             onSolved()
             return
         }
-        val defense = puzzle.solution.getOrNull(solutionIdx) ?: return
+        val defense = puzzle.solution.getOrNull(solutionIdx)
+        if (defense == null) {
+            // 正解线走完了（正常情况最后一步就是将死，这里只是兜底，避免停在一个走不下去的局面）
+            android.util.Log.d("PuzzleDebug", "solution exhausted at idx=$solutionIdx")
+            onSolved()
+            return
+        }
         android.util.Log.d("PuzzleDebug", "defense idx=$solutionIdx move=$defense")
         awaitingDefense = true
+        val myGen = gen
         handler.postDelayed({
-            if (finished || isDestroyed || isFinishing) return@postDelayed
+            if (finished || isDestroyed || isFinishing || myGen != gen) return@postDelayed
             val (fx, fy) = PuzzleBank.positionFromUcci(defense)
             val (tx, ty) = PuzzleBank.targetFromUcci(defense)
             val before = controller.game.history.size
@@ -237,9 +388,12 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
             controller.setWaitForUser(true)
             // 防守着法没落地（PV 与局面/规则不符）时必须停下来说清楚，
             // 否则后续 expected 永远是这条走不出的着法，用户再走什么都判错。
+            // 现在引擎在场，直接交给它应招，别让用户只能点"看答案"跳过。
             if (controller.game.history.size == before) {
                 android.util.Log.d("PuzzleDebug", "defense blocked at idx=$solutionIdx move=$defense")
-                statusView.text = "题库这道题的防守数据异常，点\"看答案\"继续"
+                // 核验要求"轮到黑方"，而上面已按红方等待复位过状态，这里改回来
+                controller.setWaitForUser(false)
+                askEngineDefense()
                 return@postDelayed
             }
             solutionIdx += 1
@@ -254,15 +408,15 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         finished = true
         scripted = false
         awaitingDefense = false
+        verifying = false
         StudySession.record(!revealed && !usedHint)
         recordToStore(!revealed && !usedHint)
-        statusView.text = "解题成功！${puzzle.steps} 步连杀"
+        statusView.text = if (engineDriven) "解题成功（另解，同样成杀）" else "解题成功！${puzzle.steps} 步连杀"
         showNextOnly(if (StudySession.hasNext()) "下一题" else "完成")
         soundPlayer.checkmate()
     }
 
-    /**
-     * 一题结束（答对或演示完）后只留「下一题」和「退出」。
+    /** 一题结束（答对或演示完）后只留「下一题」和「退出」。
      * 提示/看答案此时已无用，四个按钮挤在一行会把文字压成两行。
      */
     private fun showNextOnly(label: String) {
@@ -284,14 +438,17 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     private fun revealSolution() {
         revealed = true
         awaitingDefense = false
+        verifying = false
         scripted = false
         // 重置到题目局面再从头演示，避免半途状态错乱。
+        gen += 1
         controller.startFENGame(puzzle.fen)
         solutionIdx = 0
         playNextSolutionMove()
     }
 
     private fun playNextSolutionMove() {
+        val myGen = gen
         val move = puzzle.solution.getOrNull(solutionIdx)
         if (move == null) {
             finished = true
@@ -321,7 +478,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
             showNextOnly(if (StudySession.hasNext()) "下一题" else "完成")
             return
         }
-        handler.postDelayed({ if (!isDestroyed && !isFinishing && !finished) playNextSolutionMove() }, 900)
+        handler.postDelayed({ if (!isDestroyed && !isFinishing && !finished && myGen == gen) playNextSolutionMove() }, 900)
     }
 
     override fun onClick(v: View?) {
@@ -330,6 +487,11 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
             hintButton -> {
                 if (isAssessment) {
                     statusView.text = "测评模式不提供提示，训练模式可用"
+                    return
+                }
+                if (engineDriven) {
+                    // 已改走引擎应招，题库 PV 与当前局面不再对应，给提示只会指错子
+                    statusView.text = "这道题已改由引擎应招，提示不可用；可点\"看答案\"看正解"
                     return
                 }
                 val expected = puzzle.solution.getOrNull(solutionIdx) ?: return
@@ -461,5 +623,13 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         builder.setPositiveButton("好的") { _, _ -> onDone() }
         builder.setCancelable(false)
         builder.show()
+    }
+
+    private companion object {
+        /**
+         * 等引擎核验的上限。引擎侧的 go 命令是 movetime 1500，
+         * 再留 2 秒给排队与 IPC；超时按"未确认"处理（判错），界面不会一直挂着。
+         */
+        const val VERDICT_TIMEOUT_MS = 3500L
     }
 }
