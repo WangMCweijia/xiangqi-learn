@@ -14,7 +14,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.content.res.AppCompatResources
-import com.zfdang.chess.GameController
+import com.zfdang.chess.controllers.GameController
 import com.zfdang.chess.R
 import com.zfdang.chess.SoundPlayer
 import com.zfdang.chess.controllers.ControllerListener
