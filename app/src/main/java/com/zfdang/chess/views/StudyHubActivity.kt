@@ -42,6 +42,18 @@ class StudyHubActivity : AppCompatActivity() {
             startActivity(Intent(this, GameActivity::class.java))
         }
         findViewById<Button>(R.id.hub_budget).setOnClickListener { showBudgetDialog() }
+        // 定级不是一次性的：棋力会变，配方也要跟着变，所以随时允许重新测评。
+        findViewById<Button>(R.id.hub_reassess).setOnClickListener { confirmReassess() }
+    }
+
+    private fun confirmReassess() {
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("重新测评")
+            .setMessage("7 道杀法题 + 1 道开局常识，约 10 分钟。完成后会用新成绩覆盖当前等级。")
+            .setPositiveButton("开始") { _, _ -> startAssessment() }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     override fun onResume() {
@@ -61,13 +73,17 @@ class StudyHubActivity : AppCompatActivity() {
         val levelText = findViewById<TextView>(R.id.hub_level)
         val assessCard = findViewById<LinearLayout>(R.id.hub_assess_card)
         val planCard = findViewById<LinearLayout>(R.id.hub_plan_card)
+        val reassess = findViewById<Button>(R.id.hub_reassess)
 
         if (level == 0) {
             levelText.text = "尚未测评：先花约 10 分钟完成能力测评，或自报等级开始。"
             assessCard.visibility = LinearLayout.VISIBLE
             planCard.visibility = LinearLayout.GONE
+            reassess.visibility = LinearLayout.GONE
             return
         }
+
+        reassess.visibility = LinearLayout.VISIBLE
 
         assessCard.visibility = LinearLayout.GONE
         planCard.visibility = LinearLayout.VISIBLE

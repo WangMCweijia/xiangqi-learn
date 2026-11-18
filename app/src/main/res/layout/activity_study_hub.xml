@@ -173,6 +173,20 @@
             android:layout_marginBottom="16dp"/>
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/hub_reassess"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:text="重新测评 · 校准等级"
+            android:textSize="13sp"
+            android:textColor="@color/ui_muted"
+            app:backgroundTint="@android:color/transparent"
+            app:cornerRadius="16dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/ui_line"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/hub_back"
             android:layout_width="match_parent"
             android:layout_height="56dp"
