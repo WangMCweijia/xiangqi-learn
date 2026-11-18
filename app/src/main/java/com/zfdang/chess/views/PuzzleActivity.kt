@@ -87,6 +87,8 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         nextButton.visibility = View.GONE
 
         controller = GameController(this)
+        // 解题界面自己按题库 PV 走子，必须关掉引擎自动对弈（详见 GameController.quietMode）
+        controller.setQuietMode(true)
         chessView = ChessView(this, controller)
         chessView.showTurnIndicator = false // 边缘轮次帅图标会与棋子混淆，解题界面隐藏
         chessLayout.addView(chessView)
@@ -129,6 +131,10 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         titleView.text = "第 $idx/$total 题 · ${p.steps} 步杀$theme"
         statusView.text = "红先，找出正解着法完成连杀"
         controller.startFENGame(p.fen)
+        android.util.Log.d(
+            "PuzzleDebug",
+            "load id=${p.id} steps=${p.steps} fen=${p.fen} sol=${p.solution}"
+        )
     }
 
     override fun onTouch(v: View?, event: MotionEvent?): Boolean {
@@ -147,6 +153,12 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         // 把对方将死/困毙即算解出：多解、旧题库错解都不会把正确着法判错
         val deliveredMate = attackerStep && controller.game.isGameOver
         val expected = puzzle.solution.getOrNull(solutionIdx)
+        val played = controller.game.history.joinToString(",") { it.ucciString }
+        android.util.Log.d(
+            "PuzzleDebug",
+            "validate idx=$solutionIdx attacker=$attackerStep expected=$expected " +
+                "actual=${last.ucciString} over=${controller.game.isGameOver} hist=$played"
+        )
         if (expected == null) {
             // 正解已播完（题库题解被截断的历史遗留），用户自己杀成了也算解出
             if (deliveredMate) onSolved()
@@ -200,20 +212,29 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
             return
         }
         val defense = puzzle.solution.getOrNull(solutionIdx) ?: return
+        android.util.Log.d("PuzzleDebug", "defense idx=$solutionIdx move=$defense")
         awaitingDefense = true
         handler.postDelayed({
             if (finished || isDestroyed || isFinishing) return@postDelayed
             val (fx, fy) = PuzzleBank.positionFromUcci(defense)
             val (tx, ty) = PuzzleBank.targetFromUcci(defense)
+            val before = controller.game.history.size
             scripted = true
             controller.setWaitForUser(false)
             controller.game.setStartPos(Position(fx, fy))
             controller.game.setEndPos(Position(tx, ty))
             controller.doMoveAndUpdateStatus(null)
             scripted = false
-            solutionIdx += 1
             awaitingDefense = false
             controller.setWaitForUser(true)
+            // 防守着法没落地（PV 与局面/规则不符）时必须停下来说清楚，
+            // 否则后续 expected 永远是这条走不出的着法，用户再走什么都判错。
+            if (controller.game.history.size == before) {
+                android.util.Log.d("PuzzleDebug", "defense blocked at idx=$solutionIdx move=$defense")
+                statusView.text = "题库这道题的防守数据异常，点\"看答案\"继续"
+                return@postDelayed
+            }
+            solutionIdx += 1
             if (solutionIdx < puzzle.solution.size) {
                 statusView.text = "继续找正解着法"
             }

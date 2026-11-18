@@ -59,3 +59,8 @@ app/src/main/assets/XQF/
 app/src/main/assets/databases/
 app/src/main/assets/pikafish/*.nnue
 棋谱/pgns/
+
+# Local engine/binaries for puzzle pipeline (not in git)
+tools/pikafish/
+data/
+.upstream/

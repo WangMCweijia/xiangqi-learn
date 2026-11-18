@@ -47,6 +47,25 @@ public class GameController implements EngineListener, SearchListener {
     public boolean isComputerPlaying = true;
     public boolean isAutoPlay = true;
 
+    /**
+     * 解题/训练模式：外部脚本自己走子，不要引擎自动对弈，也不要走子后的局面评估。
+     *
+     * 原因：doMoveAndUpdateStatus() 末尾会 evalCurrentBoard()，其回调 notifyEvalResult()
+     * 在 isAutoPlay && isComputerPlaying && 轮到黑方时会 postDelayed(computerForward)。
+     * 解题界面本来要用题库 PV 播防守着法，两套走子撞在一起就会让局面比 PV 多走一步，
+     * 之后用户任何正确着法都对不上 PV —— 表现为"走对了也判错"。
+     */
+    public volatile boolean quietMode = false;
+
+    /** @param quiet true = 禁止引擎自动对弈与走子后评估（解题界面用） */
+    public synchronized void setQuietMode(boolean quiet) {
+        quietMode = quiet;
+        if (quiet) {
+            isAutoPlay = false;
+            isComputerPlaying = false;
+        }
+    }
+
     public boolean isShowTrends = false;
 
     private ControllerListener gui = null;
@@ -562,7 +581,8 @@ public class GameController implements EngineListener, SearchListener {
 
         // start request to evaluate board status
         // result will be returned by notifyEvalResult
-        evalCurrentBoard();
+        // 解题模式下跳过：评估回调会在轮到黑方时唤起 computerForward，与题库脚本防守抢着。
+        if (!quietMode) evalCurrentBoard();
     }
 
     protected void toggleTurn() {
