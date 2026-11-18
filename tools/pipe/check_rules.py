@@ -141,7 +141,6 @@ def main():
     print(f"题目 {len(puzzles)} 道，非法着法 {len(bad)} 道")
     for x in bad[:30]:
         print(f"  {x[0]} 第{x[1]}着 {x[2]} -> {x[3]}")
-    json.dump([b[0] for b in bad], open("data/bad_rules.json", "w"))
     return 0 if not bad else 1
 
 
