@@ -33,6 +33,9 @@ public class PvInfo {
         this.pv = pv;
     }
 
+    public int getScore() { return score; }
+    public boolean isMate() { return isMate; }
+
     public String toString() {
         String result = "depth=" + depth + ", score=" + score + ", pv:{";
         // show info in pv
