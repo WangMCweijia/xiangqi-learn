@@ -18,6 +18,8 @@ object StudySession {
     var mode: Mode = Mode.PRACTICE
     var module: StudyModule = StudyModule.MATE
     var startElapsedMs: Long = 0
+    /** 训练结果是否已被学习中心取走（防止每次 onResume 都弹一次小结）。 */
+    var resultsConsumed: Boolean = true
 
     fun start(list: List<Puzzle>, mode: Mode, module: StudyModule) {
         puzzles = list
@@ -25,7 +27,15 @@ object StudySession {
         results = mutableListOf()
         this.mode = mode
         this.module = module
+        resultsConsumed = false
         startElapsedMs = android.os.SystemClock.elapsedRealtime()
+    }
+
+    /** 取走本次训练结果（取一次即清空标记）；非训练模式或已取过则返回空。 */
+    fun consumePracticeResults(): List<Boolean> {
+        if (mode != Mode.PRACTICE || resultsConsumed || results.isEmpty()) return emptyList()
+        resultsConsumed = true
+        return results.toList()
     }
 
     fun current(): Puzzle? = puzzles.getOrNull(index)

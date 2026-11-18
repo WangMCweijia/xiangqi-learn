@@ -355,7 +355,13 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
                 revealSolution()
             }
             nextButton -> onNext()
-            findViewById<Button>(R.id.puzzle_exit) -> finish()
+            findViewById<Button>(R.id.puzzle_exit) -> {
+                // 中途退出也把今日错题按已做部分冲抵，并标记结果已消费，
+                // 免得下次进学习中心还弹一个"本次小结"讲上一场的旧账。
+                settleDueReviews()
+                StudySession.resultsConsumed = true
+                finish()
+            }
         }
     }
 

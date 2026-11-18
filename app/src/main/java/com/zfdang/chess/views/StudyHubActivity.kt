@@ -32,6 +32,8 @@ class StudyHubActivity : AppCompatActivity() {
 
     private lateinit var store: StudyStore
     private var pendingOpeningQuestion: Boolean = false
+    /** 最近一次进入页面时是否发生了等级自动校准（用于训练小结与界面说明）。 */
+    private var lastCalibrationNote: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,6 +78,25 @@ class StudyHubActivity : AppCompatActivity() {
             pendingOpeningQuestion = false
         }
         render()
+        showPracticeSummaryIfAny()
+    }
+
+    /** 一次训练结束后给个收尾：做了多少题、对多少，以及是否触发了自动调档。 */
+    private fun showPracticeSummaryIfAny() {
+        val results = StudySession.consumePracticeResults()
+        if (results.isEmpty()) return
+        val correct = results.count { it }
+        val total = results.size
+        val rate = (correct * 100) / total
+        val moduleLabel = RecipeEngine.label(StudySession.module)
+        val tail = if (lastCalibrationNote.isNotEmpty()) "\n\n$lastCalibrationNote" else ""
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("$moduleLabel 本次小结")
+            .setMessage("完成 $total 题，答对 $correct 题（正确率 $rate%）。$tail")
+            .setPositiveButton("好") { _, _ -> }
+            .setCancelable(true)
+            .show()
     }
 
     private fun render() {
@@ -96,6 +117,7 @@ class StudyHubActivity : AppCompatActivity() {
         // 等级自动校准：只有测评/自报能改等级的话，定完就永远不动，配方也就不会跟着水平走。
         val today = LocalDate.now().toEpochDay()
         var calibrationNote = ""
+        lastCalibrationNote = ""
         run {
             var state = store.loadProgress()
             val result = LevelCalibrator.calibrate(state, level, today)
@@ -105,6 +127,7 @@ class StudyHubActivity : AppCompatActivity() {
                 state = ProgressTracker.noteLevelChange(state, today, result.delta)
                 store.saveProgress(state)
                 calibrationNote = "（${result.reason}）"
+                lastCalibrationNote = result.reason
             }
         }
 
