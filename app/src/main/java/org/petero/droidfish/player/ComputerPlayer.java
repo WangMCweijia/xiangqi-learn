@@ -24,6 +24,8 @@ import com.zfdang.chess.Settings;
 import com.zfdang.chess.controllers.GameController;
 import com.zfdang.chess.gamelogic.Move;
 import com.zfdang.chess.gamelogic.PvInfo;
+import com.zfdang.chess.study.AiTier;
+import com.zfdang.chess.study.WeakPlay;
 import com.zfdang.chess.utils.CpuInfo;
 
 import org.petero.droidfish.engine.EngineConfig;
@@ -365,6 +367,16 @@ public class ComputerPlayer {
                 goCmd.append("go depth 20");
             }
 
+            // 分级弱手：扩 MultiPV 供抽签（弱手档由 Settings.resolveAiTier 决定）
+            currentAiTier = gameController != null && gameController.settings != null
+                    ? gameController.settings.resolveAiTier() : null;
+            if (currentAiTier != null && currentAiTier.useWeakPlay) {
+                uciEngine.setOption("MultiPV", currentAiTier.maxPv);
+            } else if (maxPV <= 1) {
+                // 非分析场景复位为单 PV，避免上一局弱手档的 MultiPV=6 残留
+                uciEngine.setOption("MultiPV", 1);
+            }
+
             // 如果有searchMoves，就加上searchMoves, 这个以后可以从开局库获取
             if (sr.searchMoves != null) {
                 goCmd.append(" searchmoves");
@@ -579,9 +591,30 @@ public class ComputerPlayer {
         return false;
     }
 
+    /** 本轮搜索生效的 AI 难度档（弱手时用于 MultiPV 抽签）。 */
+    private AiTier currentAiTier = null;
+
+    /** 弱手档：从 MultiPV 候选里按 WeakPlay 规则抽签替换引擎首选。 */
+    private String maybeWeaken(String bestMoveStr) {
+        if (currentAiTier == null || !currentAiTier.useWeakPlay) return bestMoveStr;
+        ArrayList<PvInfo> candidates = new ArrayList<>();
+        for (PvInfo pi : statPvInfo) {
+            if (pi != null && !pi.pv.isEmpty()) candidates.add(pi);
+        }
+        if (candidates.isEmpty()) return bestMoveStr;
+        String picked = WeakPlay.pickUcci(candidates, currentAiTier.spreadCp);
+        if (picked == null || picked.isEmpty()) return bestMoveStr;
+        if (!picked.equals(bestMoveStr)) {
+            Log.d("ComputerPlayer", "weakplay: " + bestMoveStr + " -> " + picked
+                    + " (" + currentAiTier.name() + ")");
+        }
+        return picked;
+    }
+
     private void reportMove(String bestMoveStr, String nextPonderMoveStr) {
         SearchRequest sr = searchRequest;
-        engineListener.notifySearchResult(engineState.searchId, bestMoveStr, nextPonderMoveStr);
+        engineListener.notifySearchResult(engineState.searchId,
+                maybeWeaken(bestMoveStr), nextPonderMoveStr);
     }
 
     /**

@@ -39,6 +39,10 @@ class Settings(private val context: Context) {
     private val random_move_key: String = "random_move"
     var random_move = false
 
+    private val ai_tier_key: String = "ai_tier"
+    /** "AUTO" = 跟随学习等级；其余为 AiTier.name（NEWBIE/EASY/NORMAL/MEDIUM/HARD/EXPERT） */
+    var ai_tier = "AUTO"
+
     init {
         loadSettings()
 
@@ -54,6 +58,7 @@ class Settings(private val context: Context) {
         red_go_first = getBoolean(red_go_first_key, true)
         hash_size = getInt(hash_size_key, 256)
         random_move = getBoolean(random_move_key, false)
+        ai_tier = getString(ai_tier_key, "AUTO")
     }
 
     private fun loadSettings() {
@@ -80,6 +85,7 @@ class Settings(private val context: Context) {
         setBoolean(red_go_first_key, red_go_first)
         setInt(hash_size_key, hash_size)
         setBoolean(random_move_key, random_move)
+        setString(ai_tier_key, ai_tier)
 
         // save to file
         try {
@@ -92,6 +98,11 @@ class Settings(private val context: Context) {
     }
 
     fun getGoCmd(): String {
+        // 学习模式下的分级 AI：覆盖深度设置（弱手档由 ComputerPlayer 加 MultiPV 抽签）
+        val tier = resolveAiTier()
+        if (tier != null) {
+            return "go depth ${tier.depth}"
+        }
         var goCmd = "go"
         if (go_depth) {
             goCmd += " depth $go_depth_value"
@@ -101,6 +112,17 @@ class Settings(private val context: Context) {
             goCmd += " infinite"
         }
         return goCmd
+    }
+
+    /** 当前生效的 AI 难度档；null = 走用户手动深度/时间设置。 */
+    fun resolveAiTier(): com.zfdang.chess.study.AiTier? {
+        if (ai_tier != "AUTO") return com.zfdang.chess.study.AiTier.fromName(ai_tier)
+        return try {
+            val level = com.zfdang.chess.study.StudyStore(context).loadLevel()
+            if (level > 0) com.zfdang.chess.study.AiTier.fromStudyLevel(level) else null
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun getString(key: String?, defaultValue: String?): String {
