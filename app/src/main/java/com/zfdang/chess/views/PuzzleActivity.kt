@@ -19,9 +19,11 @@ import com.zfdang.chess.R
 import com.zfdang.chess.SoundPlayer
 import com.zfdang.chess.controllers.ControllerListener
 import com.zfdang.chess.gamelogic.GameStatus
+import com.zfdang.chess.gamelogic.Piece
 import com.zfdang.chess.gamelogic.Position
 import com.zfdang.chess.study.Puzzle
 import com.zfdang.chess.study.PuzzleBank
+import com.zfdang.chess.study.PuzzleJudge
 import com.zfdang.chess.study.ProgressTracker
 import com.zfdang.chess.study.StudyModule
 import com.zfdang.chess.study.StudySession
@@ -60,6 +62,11 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     private var scripted = false
     /** 防守着法排队播放中，禁止用户落子。 */
     private var awaitingDefense = false
+    /**
+     * 悔棋中：stepBack() 会回调 MOVE 事件，若不屏蔽会被 validateLastMove 当成新的一步再判一次，
+     * 造成连环悔棋（用户看到"走对了也一直回退"的根源之一）。
+     */
+    private var undoing = false
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,11 +141,15 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
 
     /** 校验刚走的一步是否与正解一致，并推进解法序列。 */
     private fun validateLastMove() {
+        if (undoing) return
         val expected = puzzle.solution.getOrNull(solutionIdx) ?: return
         val last = controller.game.history.lastOrNull() ?: return
-        if (last.ucciString == expected) {
+        val attackerStep = solutionIdx % 2 == 0
+        // 把对方将死/困毙即算解出：多解、旧题库错解都不会把正确着法判错
+        val deliveredMate = attackerStep && controller.game.isGameOver
+        if (PuzzleJudge.isAccepted(expected, last.ucciString, attackerStep, deliveredMate)) {
             solutionIdx += 1
-            if (solutionIdx >= puzzle.solution.size) {
+            if (PuzzleJudge.isLineFinished(deliveredMate, solutionIdx, puzzle.solution.size)) {
                 onSolved()
             } else {
                 statusView.text = "正确！看防守方应对…"
@@ -150,7 +161,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
                 statusView.text = "这步不对。本题记错，演示正解后继续…"
                 handler.postDelayed({
                     if (!isDestroyed && !isFinishing) {
-                        controller.stepBack()
+                        undoOnePly()
                         revealSolution()
                     }
                 }, 800)
@@ -158,7 +169,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
                 statusView.text = "这一步不对，再想想（已悔棋）"
                 handler.postDelayed({
                     if (!finished && !isDestroyed) {
-                        controller.stepBack()
+                        undoOnePly()
                         statusView.text = "重新找正解着法"
                     }
                 }, 900)
@@ -166,8 +177,23 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         }
     }
 
+    /** 悔一步；期间屏蔽 stepBack 自己触发的 MOVE 事件，避免连环悔棋。 */
+    private fun undoOnePly() {
+        undoing = true
+        try {
+            controller.stepBack()
+        } finally {
+            undoing = false
+        }
+    }
+
     /** 播放正解中的防守着法。 */
     private fun scheduleDefenseMove() {
+        // 已经将死/困毙就不该再播防守（题库尾部常带一步杀后着法）
+        if (controller.game.isGameOver) {
+            onSolved()
+            return
+        }
         val defense = puzzle.solution.getOrNull(solutionIdx) ?: return
         awaitingDefense = true
         handler.postDelayed({
@@ -239,6 +265,16 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         controller.game.setEndPos(Position(tx, ty))
         controller.doMoveAndUpdateStatus(null)
         solutionIdx += 1
+        // 已杀完就结束演示：题库尾部常残留一步"杀后着法"，继续播会撞上"已将死，只能悔棋"
+        if (controller.game.isGameOver) {
+            finished = true
+            statusView.text = "正解演示完毕"
+            recordToStore(false)
+            StudySession.record(false)
+            nextButton.visibility = View.VISIBLE
+            nextButton.text = if (StudySession.hasNext()) "下一题" else "完成"
+            return
+        }
         handler.postDelayed({ if (!isDestroyed && !isFinishing && !finished) playNextSolutionMove() }, 900)
     }
 
@@ -250,11 +286,20 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
                     statusView.text = "测评模式不提供提示，训练模式可用"
                     return
                 }
-                usedHint = true
                 val expected = puzzle.solution.getOrNull(solutionIdx) ?: return
                 val (fx, fy) = PuzzleBank.positionFromUcci(expected)
+                val piece = controller.game.currentBoard.getPieceByPosition(Position(fx, fy))
+                if (!Piece.isValid(piece)) {
+                    // 题库这条正解的起点上没有子：数据与局面不自洽，不能假装提示成功，也不计提示
+                    statusView.text = "题库这道题的正解数据异常，点\"看答案\"跳过即可"
+                    return
+                }
+                usedHint = true
+                controller.setWaitForUser(true)
                 controller.game.setStartPos(Position(fx, fy))
-                statusView.text = "提示：走被选中的这颗子（已计入提示）"
+                controller.game.setEndPos(null)
+                chessView.invalidate()
+                statusView.text = "提示：走被高亮圈出的这颗子（已计入提示）"
             }
             revealButton -> {
                 if (isAssessment) {
@@ -286,6 +331,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     // ---------- ControllerListener ----------
 
     override fun onGameEvent(status: GameStatus?, message: String?) {
+        if (undoing) return // 悔棋自身的回调，不参与判定（validateLastMove 内已有守卫，这里再兜一层）
         if (scripted) {
             // 脚本走子只出声音，不触发校验/悔棋。
             when (status) {
