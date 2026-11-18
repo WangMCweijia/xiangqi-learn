@@ -1,0 +1,131 @@
+package com.zfdang.chess.study
+
+/**
+ * 每日配方引擎（规则经用户确认，2026-11-18）。
+ *
+ * 配比表（30 分钟预算，按实际预算等比缩放）：
+ * | 等级 | 杀法 | 残局 | 中局 | 开局 | 实战 |
+ * | 1–2  | 12min/8–10 题 | 8min | —    | 3min | 1 盘 |
+ * | 3–4  | 10min | 8min | —    | 4min | 1–2 盘 |
+ * | 5–6  | 8min  | 8min | 6min | 3min | 2 盘 |
+ * | 7    | 6min  | 6min | 8min | 5min | 2 盘 |
+ * | 8–9  | 4min  | 5min | 8min | 5min | 2–3 盘 + 复盘 |
+ *
+ * 动态覆盖规则：
+ * 1. 模块错误率 > 40% → 题量 +50%
+ * 2. 模块错误率 < 15% → 难度档 +1
+ * 3. 错题 1/3/7 天复现（由 ProgressTracker 提供 dueReviews）
+ * 4. 实战近 10 盘胜率 > 70% 升 AI 档、< 30% 降
+ * 5. 等级每天最多单向调整一次（由 ProgressTracker 守门）
+ */
+object RecipeEngine {
+
+    private data class BaseSlot(val minutes: Int, val items: Int?)
+
+    /** 各等级段基础配比：杀法 / 残局 / 中局 / 开局 / 实战(盘)。 */
+    private val BASE: Map<IntRange, List<BaseSlot>> = mapOf(
+        1..2 to listOf(
+            BaseSlot(12, 9), BaseSlot(8, 6), BaseSlot(0, null), BaseSlot(3, 3), BaseSlot(6, 1),
+        ),
+        3..4 to listOf(
+            BaseSlot(10, 8), BaseSlot(8, 6), BaseSlot(0, null), BaseSlot(4, 4), BaseSlot(8, 1),
+        ),
+        5..6 to listOf(
+            BaseSlot(8, 8), BaseSlot(8, 6), BaseSlot(6, 5), BaseSlot(3, 4), BaseSlot(10, 2),
+        ),
+        7..7 to listOf(
+            BaseSlot(6, 8), BaseSlot(6, 5), BaseSlot(8, 6), BaseSlot(5, 5), BaseSlot(10, 2),
+        ),
+        8..9 to listOf(
+            BaseSlot(4, 6), BaseSlot(5, 4), BaseSlot(8, 6), BaseSlot(5, 5), BaseSlot(13, 2),
+        ),
+    )
+
+    private val MODULE_ORDER = listOf(
+        StudyModule.MATE, StudyModule.ENDGAME, StudyModule.MIDDLEGAME, StudyModule.OPENING, StudyModule.PLAY,
+    )
+
+    /**
+     * 生成今日配方。
+     *
+     * @param level          当前等级 1–9
+     * @param budgetMinutes  每日时间预算（分钟，含实战）
+     * @param moduleTiers    各模块当前难度档
+     * @param errorRates     各模块滚动错误率（0.0–1.0，null = 无数据）
+     * @param dueReviewCount 今日到期错题数
+     */
+    fun generate(
+        level: Int,
+        budgetMinutes: Int,
+        moduleTiers: Map<StudyModule, Int>,
+        errorRates: Map<StudyModule, Double>,
+        dueReviewCount: Int,
+    ): DailyRecipe {
+        val slots = BASE.entries.first { level in it.key }.value
+        val scale = budgetMinutes.coerceAtLeast(10).toDouble() / 30.0
+        val tasks = mutableListOf<StudyTask>()
+
+        MODULE_ORDER.forEachIndexed { i, module ->
+            val slot = slots[i]
+            if (slot.minutes == 0) return@forEachIndexed
+            val minutes = (slot.minutes * scale).toInt().coerceAtLeast(if (module == StudyModule.PLAY) 5 else 2)
+            var tier = moduleTiers[module] ?: 1
+            val rate = errorRates[module]
+            var items = slot.items ?: 0
+            var reason = ""
+
+            when (module) {
+                StudyModule.PLAY -> {
+                    items = slot.items ?: 1
+                    if (level >= 8) items += 1
+                    reason = if (level >= 8) "高等级：实战+复盘为主" else ""
+                }
+                else -> {
+                    if (items == 0) return@forEachIndexed
+                    if (rate != null && rate > 0.40) {
+                        items = (items * 1.5).toInt()
+                        reason = "错误率${(rate * 100).toInt()}%，加大题量"
+                    }
+                    if (rate != null && rate < 0.15) {
+                        tier += 1
+                        reason = "错误率仅${(rate * 100).toInt()}%，难度上调"
+                    }
+                }
+            }
+            tasks.add(StudyTask(module, minutes, items, tier, reason))
+        }
+
+        if (dueReviewCount > 0) {
+            tasks.add(StudyTask(StudyModule.MATE, 2, dueReviewCount, 0, "错题复习（1/3/7 天间隔）"))
+        }
+
+        val total = tasks.sumOf { it.minutes }
+        return DailyRecipe(
+            tasks = tasks,
+            level = level,
+            summary = "共约 ${total} 分钟：" + tasks.joinToString("；") {
+                "${label(it.module)} ${it.minutes}min" + if (it.items > 0) "/${it.items}${unit(it.module)}" else ""
+            },
+        )
+    }
+
+    /** 实战 AI 档调整：近 10 盘胜率驱动，返回档位增量（-1/0/+1）。 */
+    fun aiTierDelta(winRateLast10: Double): Int = when {
+        winRateLast10 > 0.70 -> 1
+        winRateLast10 < 0.30 -> -1
+        else -> 0
+    }
+
+    fun label(module: StudyModule): String = when (module) {
+        StudyModule.MATE -> "杀法"
+        StudyModule.ENDGAME -> "残局"
+        StudyModule.MIDDLEGAME -> "中局"
+        StudyModule.OPENING -> "开局"
+        StudyModule.PLAY -> "实战"
+    }
+
+    private fun unit(module: StudyModule): String = when (module) {
+        StudyModule.PLAY -> "盘"
+        else -> "题"
+    }
+}
