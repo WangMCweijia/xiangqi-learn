@@ -36,6 +36,24 @@ object LevelModel {
         secondsUsed: Int,
     ): Int {
         val score = (mateCorrect + endgameCorrect + openingCorrect) * 2.0
+        return scoreToLevel(score, secondsUsed)
+    }
+
+    /**
+     * 按实际出题量比例化的定级（部分模块题库未接入时使用）。
+     * 得分 = (答对数 / 实际出题数) × 20，保证只测杀法+开局时满分仍可达 20。
+     */
+    fun levelFromAssessmentScaled(
+        correctTotal: Int,
+        administeredTotal: Int,
+        secondsUsed: Int,
+    ): Int {
+        if (administeredTotal <= 0) return 1
+        val score = correctTotal * 20.0 / administeredTotal
+        return scoreToLevel(score, secondsUsed)
+    }
+
+    private fun scoreToLevel(score: Double, secondsUsed: Int): Int {
         val base = when {
             score < 3.0 -> 1
             score < 6.0 -> 2

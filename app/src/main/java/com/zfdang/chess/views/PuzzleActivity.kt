@@ -1,0 +1,318 @@
+package com.zfdang.chess.views
+
+import android.annotation.SuppressLint
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.appcompat.content.res.AppCompatResources
+import com.zfdang.chess.GameController
+import com.zfdang.chess.R
+import com.zfdang.chess.SoundPlayer
+import com.zfdang.chess.controllers.ControllerListener
+import com.zfdang.chess.gamelogic.GameStatus
+import com.zfdang.chess.gamelogic.Position
+import com.zfdang.chess.study.Puzzle
+import com.zfdang.chess.study.PuzzleBank
+import com.zfdang.chess.study.ProgressTracker
+import com.zfdang.chess.study.StudyModule
+import com.zfdang.chess.study.StudySession
+import com.zfdang.chess.study.StudyStore
+import com.zfdang.chess.views.ChessView
+import java.time.LocalDate
+
+/**
+ * 解题界面：摆出题库局面，攻方（红）找正解着法。
+ *
+ * 交互：走对 → 自动播放防守着 → 继续；走错 → 提示后自动悔棋重试；
+ * 完成一题 → 弹结果，进入下一题；整场结束 → 回调（测评计分 / 训练记进度）。
+ */
+class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerListener, View.OnClickListener {
+
+    private lateinit var chessLayout: FrameLayout
+    private lateinit var chessView: ChessView
+    private lateinit var controller: GameController
+    private lateinit var soundPlayer: SoundPlayer
+    private val handler = Handler(Looper.getMainLooper())
+
+    private lateinit var titleView: TextView
+    private lateinit var statusView: TextView
+    private lateinit var hintButton: Button
+    private lateinit var revealButton: Button
+    private lateinit var nextButton: Button
+
+    private lateinit var puzzle: Puzzle
+    /** 已播完 solution 的着法数（奇数为攻方、偶数为防守方）。 */
+    private var solutionIdx = 0
+    private var solved = false
+    private var usedHint = false
+    private var revealed = false
+    private var finished = false
+    /** 脚本走子（防守播放/答案演示）中，忽略其产生的 MOVE/CHECK 事件。 */
+    private var scripted = false
+    /** 防守着法排队播放中，禁止用户落子。 */
+    private var awaitingDefense = false
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContentView(R.layout.activity_puzzle)
+
+        chessLayout = findViewById(R.id.puzzle_chesslayout)
+        titleView = findViewById(R.id.puzzle_title)
+        statusView = findViewById(R.id.puzzle_status)
+        hintButton = findViewById(R.id.puzzle_hint)
+        revealButton = findViewById(R.id.puzzle_reveal)
+        nextButton = findViewById(R.id.puzzle_next)
+        findViewById<Button>(R.id.puzzle_exit).setOnClickListener(this)
+        hintButton.setOnClickListener(this)
+        revealButton.setOnClickListener(this)
+        nextButton.setOnClickListener(this)
+        nextButton.visibility = View.GONE
+
+        controller = GameController(this)
+        chessView = ChessView(this, controller)
+        chessLayout.addView(chessView)
+        chessView.setOnTouchListener(this)
+        soundPlayer = SoundPlayer(this, controller)
+
+        // Board square: height follows width at the board aspect ratio.
+        chessLayout.post { fitBoard() }
+
+        val current = StudySession.current()
+        if (current == null) {
+            finish()
+            return
+        }
+        loadPuzzle(current)
+    }
+
+    private fun fitBoard() {
+        val width = chessLayout.width
+        if (width <= 0) return
+        val height = width * ChessView.BOARD_HEIGHT / ChessView.BOARD_WIDTH
+        chessLayout.layoutParams = chessLayout.layoutParams.also { it.height = height }
+    }
+
+    private fun loadPuzzle(p: Puzzle) {
+        puzzle = p
+        solutionIdx = 0
+        solved = false
+        usedHint = false
+        revealed = false
+        finished = false
+        nextButton.visibility = View.GONE
+        hintButton.isEnabled = StudySession.mode == StudySession.Mode.PRACTICE
+        revealButton.isEnabled = StudySession.mode == StudySession.Mode.PRACTICE
+        val total = StudySession.puzzles.size
+        val idx = StudySession.index + 1
+        val theme = if (p.theme.isNotBlank()) " · ${p.theme}" else ""
+        titleView.text = "第 $idx/$total 题 · ${p.steps} 步杀$theme"
+        statusView.text = "红先，找出正解着法完成连杀"
+        controller.startFENGame(p.fen)
+    }
+
+    override fun onTouch(v: View?, event: MotionEvent?): Boolean {
+        if (event == null || finished || scripted || awaitingDefense) return false
+        if (event.action != MotionEvent.ACTION_UP) return true
+        val pos = chessView.getPosByCoord(event.x, event.y) ?: return true
+        controller.touchPosition(pos)
+        return true
+    }
+
+    /** 校验刚走的一步是否与正解一致，并推进解法序列。 */
+    private fun validateLastMove() {
+        val expected = puzzle.solution.getOrNull(solutionIdx) ?: return
+        val last = controller.game.history.lastOrNull() ?: return
+        if (last.ucciString == expected) {
+            solutionIdx += 1
+            if (solutionIdx >= puzzle.solution.size) {
+                onSolved()
+            } else {
+                statusView.text = "正确！看防守方应对…"
+                scheduleDefenseMove()
+            }
+        } else {
+            statusView.text = "这一步不对，再想想（已悔棋）"
+            handler.postDelayed({
+                if (!finished && !isDestroyed) {
+                    controller.stepBack()
+                    statusView.text = "重新找正解着法"
+                }
+            }, 900)
+        }
+    }
+
+    /** 播放正解中的防守着法。 */
+    private fun scheduleDefenseMove() {
+        val defense = puzzle.solution.getOrNull(solutionIdx) ?: return
+        awaitingDefense = true
+        handler.postDelayed({
+            if (finished || isDestroyed || isFinishing) return@postDelayed
+            val (fx, fy) = PuzzleBank.positionFromUcci(defense)
+            val (tx, ty) = PuzzleBank.targetFromUcci(defense)
+            scripted = true
+            controller.state = GameController.ControllerState.WAITING_FOR_ENGINE
+            controller.game.setStartPos(Position(fx, fy))
+            controller.game.setEndPos(Position(tx, ty))
+            controller.doMoveAndUpdateStatus(null)
+            scripted = false
+            solutionIdx += 1
+            awaitingDefense = false
+            controller.state = GameController.ControllerState.WAITING_FOR_USER
+            if (solutionIdx < puzzle.solution.size) {
+                statusView.text = "继续找正解着法"
+            }
+        }, 700)
+    }
+
+    private fun onSolved() {
+        solved = true
+        finished = true
+        StudySession.record(!revealed && !usedHint)
+        recordToStore(!revealed && !usedHint)
+        statusView.text = "解题成功！${puzzle.steps} 步连杀"
+        nextButton.visibility = View.VISIBLE
+        nextButton.text = if (StudySession.hasNext()) "下一题" else "完成"
+        soundPlayer.checkmate()
+    }
+
+    /** 训练模式下实时记进度；测评模式由 Hub 结算。 */
+    private fun recordToStore(correct: Boolean) {
+        if (StudySession.mode != StudySession.Mode.PRACTICE) return
+        val store = StudyStore(this)
+        val today = LocalDate.now().toEpochDay().toInt().toLong()
+        val state = ProgressTracker.recordAnswer(store.loadProgress(), StudySession.module, correct, today)
+        store.saveProgress(state)
+    }
+
+    private fun revealSolution() {
+        revealed = true
+        awaitingDefense = false
+        scripted = false
+        // 重置到题目局面再从头演示，避免半途状态错乱。
+        controller.startFENGame(puzzle.fen)
+        solutionIdx = 0
+        playNextSolutionMove()
+    }
+
+    private fun playNextSolutionMove() {
+        val move = puzzle.solution.getOrNull(solutionIdx)
+        if (move == null) {
+            finished = true
+            statusView.text = "正解演示完毕"
+            recordToStore(false)
+            StudySession.record(false)
+            nextButton.visibility = View.VISIBLE
+            nextButton.text = if (StudySession.hasNext()) "下一题" else "完成"
+            return
+        }
+        val (fx, fy) = PuzzleBank.positionFromUcci(move)
+        val (tx, ty) = PuzzleBank.targetFromUcci(move)
+        val isAttacker = solutionIdx % 2 == 0
+        scripted = true
+        controller.state =
+            if (isAttacker) GameController.ControllerState.WAITING_FOR_USER else GameController.ControllerState.WAITING_FOR_ENGINE
+        controller.game.setStartPos(Position(fx, fy))
+        controller.game.setEndPos(Position(tx, ty))
+        controller.doMoveAndUpdateStatus(null)
+        solutionIdx += 1
+        handler.postDelayed({ if (!isDestroyed && !isFinishing && !finished) playNextSolutionMove() }, 900)
+    }
+
+    override fun onClick(v: View?) {
+        when (v) {
+            hintButton -> {
+                usedHint = true
+                val expected = puzzle.solution.getOrNull(solutionIdx) ?: return
+                val (fx, fy) = PuzzleBank.positionFromUcci(expected)
+                controller.game.setStartPos(Position(fx, fy))
+                statusView.text = "提示：走被选中的这颗子（已计入提示）"
+            }
+            revealButton -> revealSolution()
+            nextButton -> onNext()
+            findViewById<Button>(R.id.puzzle_exit) -> finish()
+        }
+    }
+
+    private fun onNext() {
+        if (StudySession.hasNext()) {
+            loadPuzzle(StudySession.current()!!)
+        } else {
+            finish() // Hub 通过 StudySession.results 结算
+        }
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        if (::controller.isInitialized) controller.close()
+        if (::soundPlayer.isInitialized) soundPlayer.release()
+        super.onDestroy()
+    }
+
+    // ---------- ControllerListener ----------
+
+    override fun onGameEvent(status: GameStatus?, message: String?) {
+        if (scripted) {
+            // 脚本走子只出声音，不触发校验/悔棋。
+            when (status) {
+                GameStatus.MOVE -> soundPlayer.move()
+                GameStatus.CHECK -> soundPlayer.check()
+                GameStatus.CHECKMATE -> soundPlayer.checkmate()
+                else -> {}
+            }
+            return
+        }
+        when (status) {
+            GameStatus.ILLEGAL -> {
+                statusView.text = message ?: "非法走法"
+                soundPlayer.illegal()
+            }
+            GameStatus.CHECKMATE -> {
+                // 由 validateLastMove 统一判定（含 CHECKMATE 时的正解校验）
+                validateLastMove()
+            }
+            GameStatus.CHECK -> {
+                soundPlayer.check()
+                validateLastMove()
+            }
+            GameStatus.MOVE -> {
+                soundPlayer.move()
+                validateLastMove()
+            }
+            GameStatus.SELECT -> soundPlayer.select()
+            GameStatus.UPDATEUI -> statusView.text = message ?: statusView.text
+            else -> {}
+        }
+    }
+
+    override fun onGameEvent(event: GameStatus?) {
+        onGameEvent(event, null)
+    }
+
+    override fun runOnUIThread(runnable: Runnable?) {
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) runnable?.run()
+        }
+    }
+
+    /** 结束会话弹窗：测评显示定级结果，训练显示本次成绩。 */
+    fun showSessionSummary(onDone: () -> Unit) {
+        val builder = MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+        builder.setTitle("本场结束")
+        builder.setMessage("答对 ${StudySession.results.count { it }}/${StudySession.results.size}")
+        builder.setPositiveButton("好的") { _, _ -> onDone() }
+        builder.setCancelable(false)
+        builder.show()
+    }
+}

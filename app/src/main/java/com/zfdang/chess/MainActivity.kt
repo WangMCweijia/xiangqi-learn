@@ -21,13 +21,14 @@ class MainActivity : AppCompatActivity() {
 
         // Bind buttons
         val buttonPlay: Button = findViewById(R.id.button_play)
+        val buttonStudy: Button = findViewById(R.id.button_study)
         val buttonLearn: Button = findViewById(R.id.button_learn)
         val buttonHelp: Button = findViewById(R.id.button_help)
         val buttonAbout: Button = findViewById(R.id.button_about)
         val buttonPrivacy: Button = findViewById(R.id.button_privacy)
 
-        // Give the two main entries a clear title and a quieter second line.
-        for (button in listOf(buttonPlay, buttonLearn)) {
+        // Give the three main entries a clear title and a quieter second line.
+        for (button in listOf(buttonPlay, buttonStudy, buttonLearn)) {
             val label = SpannableString(button.text)
             val subtitleStart = label.indexOf('\n') + 1
             if (subtitleStart > 0) {
@@ -40,6 +41,11 @@ class MainActivity : AppCompatActivity() {
         // Set click listeners
         buttonPlay.setOnClickListener {
             val intent = Intent(this, GameActivity::class.java)
+            startActivity(intent)
+        }
+
+        buttonStudy.setOnClickListener {
+            val intent = Intent(this, com.zfdang.chess.views.StudyHubActivity::class.java)
             startActivity(intent)
         }
 

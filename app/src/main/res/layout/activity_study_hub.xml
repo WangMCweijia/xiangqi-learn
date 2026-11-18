@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:background="@color/ui_paper">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="学习中心 · STUDY"
+            android:textSize="12sp"
+            android:textColor="@color/ui_muted"
+            android:letterSpacing="0.12"
+            android:layout_marginTop="16dp"/>
+
+        <TextView
+            android:id="@+id/hub_level"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="尚未测评"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:textColor="@color/ui_ink"
+            android:layout_marginTop="12dp"/>
+
+        <!-- 测评卡片（未定级时显示） -->
+        <LinearLayout
+            android:id="@+id/hub_assess_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="16dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/hub_assess"
+                android:layout_width="match_parent"
+                android:layout_height="88dp"
+                android:layout_marginTop="8dp"
+                android:text="能力测评　 →\n一步杀/二步杀/三步杀 + 开局常识"
+                android:textSize="16sp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:textColor="@color/white"
+                app:backgroundTint="@color/ui_red"
+                app:cornerRadius="18dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/hub_self_claim"
+                android:layout_width="match_parent"
+                android:layout_height="64dp"
+                android:layout_marginTop="12dp"
+                android:text="跳过测评，自报等级"
+                android:textSize="15sp"
+                android:textColor="@color/ui_ink"
+                app:backgroundTint="@color/ui_surface"
+                app:cornerRadius="18dp"
+                app:strokeWidth="1dp"
+                app:strokeColor="@color/ui_line"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"/>
+        </LinearLayout>
+
+        <!-- 计划卡片（已定级时显示） -->
+        <LinearLayout
+            android:id="@+id/hub_plan_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="16dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="今日配方"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:textColor="@color/ui_ink"/>
+
+            <TextView
+                android:id="@+id/hub_recipe"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="14sp"
+                android:textColor="@color/ui_muted"
+                android:layout_marginTop="8dp"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/hub_mate"
+                android:layout_width="match_parent"
+                android:layout_height="88dp"
+                android:layout_marginTop="16dp"
+                android:text="杀法训练　 →\n摆棋盘，找正解着法完成连杀"
+                android:textSize="16sp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:textColor="@color/ui_ink"
+                app:backgroundTint="@color/ui_surface"
+                app:cornerRadius="18dp"
+                app:strokeWidth="1dp"
+                app:strokeColor="@color/ui_line"
+                app:icon="@drawable/manual"
+                app:iconTint="@color/ui_red"
+                app:iconSize="24dp"
+                app:iconPadding="18dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/hub_play"
+                android:layout_width="match_parent"
+                android:layout_height="88dp"
+                android:layout_marginTop="12dp"
+                android:text="实战对弈　 →\n人机对局，按水平适配难度"
+                android:textSize="16sp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:textColor="@color/ui_ink"
+                app:backgroundTint="@color/ui_surface"
+                app:cornerRadius="18dp"
+                app:strokeWidth="1dp"
+                app:strokeColor="@color/ui_line"
+                app:icon="@drawable/ui_board"
+                app:iconTint="@color/ui_red"
+                app:iconSize="24dp"
+                app:iconPadding="18dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/hub_budget"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginTop="12dp"
+                android:text="调整每日预算"
+                android:textSize="14sp"
+                android:textColor="@color/ui_muted"
+                app:backgroundTint="@android:color/transparent"
+                app:cornerRadius="16dp"
+                app:strokeWidth="1dp"
+                app:strokeColor="@color/ui_line"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"/>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/hub_stats"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:textColor="@color/ui_muted"
+            android:layout_marginTop="20dp"/>
+
+        <TextView
+            android:id="@+id/hub_bank_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="12sp"
+            android:textColor="@color/ui_muted"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="16dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/hub_back"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:text="返回"
+            android:textSize="14sp"
+            android:textColor="@color/ui_muted"
+            app:backgroundTint="@android:color/transparent"
+            app:cornerRadius="16dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/ui_line"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

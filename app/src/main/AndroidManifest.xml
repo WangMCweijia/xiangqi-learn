@@ -22,6 +22,16 @@
             android:exported="false"
             android:stopWithTask="true" />
         <activity
+            android:name=".views.StudyHubActivity"
+            android:theme="@style/Theme.ChineseChess.Refreshed"
+            android:screenOrientation="portrait"
+            android:exported="false" />
+        <activity
+            android:name=".views.PuzzleActivity"
+            android:theme="@style/Theme.ChineseChess.Refreshed"
+            android:screenOrientation="portrait"
+            android:exported="false" />
+        <activity
             android:name=".views.InformationActivity"
             android:theme="@style/Theme.ChineseChess.Refreshed"
             android:screenOrientation="portrait"

@@ -1,0 +1,212 @@
+package com.zfdang.chess.views
+
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.appcompat.content.res.AppCompatResources
+import com.zfdang.chess.GameActivity
+import com.zfdang.chess.R
+import com.zfdang.chess.study.DailyRecipe
+import com.zfdang.chess.study.LevelModel
+import com.zfdang.chess.study.OpeningQuestions
+import com.zfdang.chess.study.PuzzleBank
+import com.zfdang.chess.study.ProgressTracker
+import com.zfdang.chess.study.RecipeEngine
+import com.zfdang.chess.study.StudyModule
+import com.zfdang.chess.study.StudySession
+import com.zfdang.chess.study.StudyStore
+import java.time.LocalDate
+
+/**
+ * 学习中心：能力测评、每日配方、各模块训练入口。
+ */
+class StudyHubActivity : AppCompatActivity() {
+
+    private lateinit var store: StudyStore
+    private var pendingOpeningQuestion: Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_study_hub)
+        store = StudyStore(this)
+        findViewById<Button>(R.id.hub_back).setOnClickListener { finish() }
+        findViewById<Button>(R.id.hub_assess).setOnClickListener { startAssessment() }
+        findViewById<Button>(R.id.hub_self_claim).setOnClickListener { showSelfClaimDialog() }
+        findViewById<Button>(R.id.hub_mate).setOnClickListener { startMatePractice() }
+        findViewById<Button>(R.id.hub_play).setOnClickListener {
+            startActivity(Intent(this, GameActivity::class.java))
+        }
+        findViewById<Button>(R.id.hub_budget).setOnClickListener { showBudgetDialog() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 回到本页时：若测评杀法部分刚完成，先补开局常识题再定级。
+        if (pendingOpeningQuestion && StudySession.mode == StudySession.Mode.ASSESSMENT && !StudySession.hasNext()) {
+            pendingOpeningQuestion = false
+            settleAssessment()
+        } else {
+            pendingOpeningQuestion = false
+        }
+        render()
+    }
+
+    private fun render() {
+        val level = store.loadLevel()
+        val levelText = findViewById<TextView>(R.id.hub_level)
+        val assessCard = findViewById<LinearLayout>(R.id.hub_assess_card)
+        val planCard = findViewById<LinearLayout>(R.id.hub_plan_card)
+
+        if (level == 0) {
+            levelText.text = "尚未测评：先花约 10 分钟完成能力测评，或自报等级开始。"
+            assessCard.visibility = LinearLayout.VISIBLE
+            planCard.visibility = LinearLayout.GONE
+            return
+        }
+
+        assessCard.visibility = LinearLayout.GONE
+        planCard.visibility = LinearLayout.VISIBLE
+        levelText.text = "当前等级：${LevelModel.title(level)}（$level 级）"
+
+        // 每日配方：当日已生成则复用，否则重新计算。
+        val today = LocalDate.now().toEpochDay()
+        var summary = ""
+        if (store.loadRecipeDay() == today) {
+            summary = store.loadRecipeSummary()
+        } else {
+            val state = store.loadProgress()
+            val recipe = RecipeEngine.generate(
+                level = level,
+                budgetMinutes = store.loadBudget(),
+                moduleTiers = store.loadTiers(),
+                errorRates = StudyModule.values().mapNotNull { m -> state.errorRate(m)?.let { m to it } }.toMap(),
+                dueReviewCount = ProgressTracker.dueReviews(state, today),
+            )
+            summary = recipe.summary
+            store.saveRecipe(today, summary)
+        }
+        findViewById<TextView>(R.id.hub_recipe).text = summary
+
+        // 训练数据小结。
+        val state = store.loadProgress()
+        val mateRate = state.errorRate(StudyModule.MATE)
+        val mateLine = if (mateRate == null) "杀法：暂无记录" else "杀法：近期错误率 ${(mateRate * 100).toInt()}%"
+        findViewById<TextView>(R.id.hub_stats).text = mateLine
+
+        // 题库可用性提示。
+        findViewById<TextView>(R.id.hub_bank_hint).text =
+            if (PuzzleBank.isAvailable(this)) "题库共 ${PuzzleBank.puzzleCount(this)} 题" else "题库尚未生成（流水线构建中）"
+    }
+
+    // ---------- 测评 ----------
+
+    private fun startAssessment() {
+        if (!PuzzleBank.isAvailable(this)) {
+            toast("题库尚未生成，请稍后再试，或先自报等级。")
+            return
+        }
+        // 测评组成：一步杀×3、二步杀×2、三步杀×2（开局常识在杀法后补一题）。
+        val puzzles = PuzzleBank.pick(this, 1, 3) + PuzzleBank.pick(this, 2, 2) + PuzzleBank.pick(this, 3, 2)
+        if (puzzles.size < 7) {
+            toast("题库题量不足（现有 ${puzzles.size} 题），请稍后再试。")
+            return
+        }
+        StudySession.start(puzzles, StudySession.Mode.ASSESSMENT, StudyModule.MATE)
+        pendingOpeningQuestion = true
+        startActivity(Intent(this, PuzzleActivity::class.java))
+    }
+
+    /** 杀法部分完成后：弹出开局常识题，然后定级。 */
+    private fun settleAssessment() {
+        val q = OpeningQuestions.pickOne()
+        val options = q.options.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("最后一题 · 开局常识")
+            .setSingleChoiceItems(options, -1) { dialog, which ->
+                dialog.dismiss()
+                val openingCorrect = if (which == q.answerIndex) 1 else 0
+                val level = StudySession.assessmentLevel(openingCorrect, 1)
+                store.saveLevel(level)
+                // 首测成绩直接作为初始滚动窗口，供配方引擎参考。
+                var state = store.loadProgress()
+                StudySession.results.forEach { r ->
+                    state = ProgressTracker.recordAnswer(state, StudyModule.MATE, r, LocalDate.now().toEpochDay())
+                }
+                state = ProgressTracker.recordAnswer(state, StudyModule.OPENING, openingCorrect == 1, LocalDate.now().toEpochDay())
+                store.saveProgress(state)
+                MaterialAlertDialogBuilder(this)
+                    .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+                    .setTitle("测评完成")
+                    .setMessage("答对 ${StudySession.results.count { it } + openingCorrect}/${StudySession.results.size + 1}\n" +
+                            "定级：${LevelModel.title(level)}（$level 级）")
+                    .setPositiveButton("开始学习") { _, _ -> render() }
+                    .setCancelable(false)
+                    .show()
+            }
+            .setCancelable(false)
+            .show()
+    }
+
+    private fun showSelfClaimDialog() {
+        val titles = (1..9).map { "${LevelModel.title(it)}（$it 级）" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("自报当前水平")
+            .setItems(titles) { _, which ->
+                store.saveLevel(which + 1)
+                toast("已按自报等级开始，做几天题后会自动校准。")
+                render()
+            }
+            .show()
+    }
+
+    // ---------- 训练 ----------
+
+    private fun startMatePractice() {
+        if (!PuzzleBank.isAvailable(this)) {
+            toast("题库尚未生成，请稍后再试。")
+            return
+        }
+        val level = store.loadLevel()
+        // 按等级定连杀步数：1-3 级练一步/二步杀，4-6 级二步/三步，7+ 级三步及以上。
+        val steps = when {
+            level <= 3 -> 1
+            level <= 6 -> 2
+            else -> 3
+        }
+        val puzzles = PuzzleBank.pick(this, steps, 10)
+        if (puzzles.isEmpty()) {
+            toast("题库暂无 $steps 步杀题目。")
+            return
+        }
+        StudySession.start(puzzles, StudySession.Mode.PRACTICE, StudyModule.MATE)
+        startActivity(Intent(this, PuzzleActivity::class.java))
+    }
+
+    private fun showBudgetDialog() {
+        val minutes = store.loadBudget()
+        val input = android.widget.EditText(this).apply {
+            setText(minutes.toString())
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("每日学习预算（分钟）")
+            .setView(input)
+            .setPositiveButton("保存") { _, _ ->
+                input.text.toString().toIntOrNull()?.let { store.saveBudget(it) }
+                render()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun toast(msg: String) {
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+}

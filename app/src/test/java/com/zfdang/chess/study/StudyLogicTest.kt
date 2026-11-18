@@ -173,3 +173,46 @@ class ProgressTrackerTest {
         assertEquals(1, ProgressTracker.allowLevelChange(state, 101, 1))
     }
 }
+
+class ScaledAssessmentTest {
+
+    @Test
+    fun `scaled assessment keeps full score reachable when modules are missing`() {
+        // 只测杀法7+开局1（残局题库未接入）：全对仍应达到 8 级（候补大师）
+        assertEquals(8, LevelModel.levelFromAssessmentScaled(8, 8, 600))
+        // 接近满分且快速完成 → 9
+        assertEquals(9, LevelModel.levelFromAssessmentScaled(8, 8, 200))
+        // 全错 → 1 级
+        assertEquals(1, LevelModel.levelFromAssessmentScaled(0, 8, 600))
+        // 零出题兜底 → 1 级
+        assertEquals(1, LevelModel.levelFromAssessmentScaled(0, 0, 600))
+    }
+
+    @Test
+    fun `original assessment mapping unchanged`() {
+        // 全套 10 题全对 = 20 分 → 8 级；快速 → 9
+        assertEquals(8, LevelModel.levelFromAssessment(7, 2, 1, 600))
+        assertEquals(9, LevelModel.levelFromAssessment(7, 2, 1, 200))
+        assertEquals(1, LevelModel.levelFromAssessment(0, 0, 0, 600))
+    }
+}
+
+class UcciConversionTest {
+
+    @Test
+    fun `ucci string converts to board coordinates`() {
+        // h2e2: from = (x='h'-'a'=7, y=9-2=7), to = (4, 7)
+        val (fx, fy) = PuzzleBank.positionFromUcci("h2e2")
+        val (tx, ty) = PuzzleBank.targetFromUcci("h2e2")
+        assertEquals(7, fx); assertEquals(7, fy)
+        assertEquals(4, tx); assertEquals(7, ty)
+    }
+
+    @Test
+    fun `rank 0 maps to row 9`() {
+        val (fy) = Pair(PuzzleBank.positionFromUcci("a0b0").second, 0)
+        assertEquals(9, fy)
+        val (ty) = Pair(PuzzleBank.targetFromUcci("a0b0").second, 0)
+        assertEquals(9, ty)
+    }
+}
