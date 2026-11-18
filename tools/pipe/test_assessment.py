@@ -70,6 +70,28 @@ def latest_load():
     return pid, moves
 
 
+def engine_verdicts():
+    """本场里引擎核验出现过几次（题库正解之外另有他解时才会有）。"""
+    text = logs()
+    return len(re.findall(r"(engine confirmed mating|engine denied mating|engine verdict timeout)", text))
+
+
+def wait_for(*needles, timeout=8.0):
+    """轮询界面文字直到出现任一关键词。
+
+    不能再用固定 sleep：题库正解之外的着法现在要先让引擎核验（movetime 1500），
+    慢的时候要 2 秒才出结果，固定等待会把界面读到一半就断言。
+    """
+    end = time.time() + timeout
+    while time.time() < end:
+        joined = " ".join(ui_texts())
+        for needle in needles:
+            if needle in joined:
+                return needle
+        time.sleep(0.6)
+    return None
+
+
 def play_puzzle(idx, total):
     got = latest_load()
     if not got:
@@ -83,16 +105,15 @@ def play_puzzle(idx, total):
         (fx, fy), (tx, ty) = ucci_to_xy(mv)
         tap(fx, fy)
         tap(tx, ty)
-        time.sleep(1.3)
-        texts = ui_texts()
-        joined = " ".join(texts)
-        if "解题成功" in joined:
+        hit = wait_for("解题成功", "这条防守线走不出来", "异常", "不对", timeout=8.0)
+        joined = " ".join(ui_texts())
+        if hit == "解题成功":
             print(f"    第{step}着 {mv} -> 解题成功")
             return True
-        if "异常" in joined:
-            print(f"    第{step}着 {mv} -> 数据异常: {joined}")
+        if hit in ("异常", "不对", "这条防守线走不出来"):
+            print(f"    第{step}着 {mv} -> 失败[{hit}]: {[t for t in joined.split() if t][:12]}")
             return False
-        print(f"    第{step}着 {mv} -> {[t for t in texts if t and len(t) < 30]}")
+        print(f"    第{step}着 {mv} -> {[t for t in ui_texts() if t and len(t) < 30]}")
     return True
 
 
@@ -123,6 +144,9 @@ def main():
         tap(*nxt)
         time.sleep(2)
     print("=== 7 题走完 ===")
+    verdicts = engine_verdicts()
+    if verdicts:
+        print(f"引擎核验触发 {verdicts} 次（正常走题库正解时不该有；有说明正解被判为另解，需查日志）")
     print([t for t in ui_texts() if t][:20])
     return 0
 
