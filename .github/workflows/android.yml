@@ -54,6 +54,15 @@ jobs:
         # 门禁：题库正解必须在它自己的局面上走得通（v1 曾有 1/3 题目坐标错位，用户走对也判错）
         run: python3 tools/pipe/verify_bank.py app/src/main/assets/study/puzzles_mate.json
 
+      - name: Verify puzzle moves follow the rules
+        # 门禁：正解每一着都要符合走子规则（马腿/炮架/兵不后退/相不过河/飞将），
+        # 否则 App 播防守必然失败，用户之后的正确着法永远对不上
+        run: python3 tools/pipe/check_rules.py app/src/main/assets/study/puzzles_mate.json
+
+      - name: Verify every puzzle ends in mate or stalemate
+        # 门禁：最后一着之后黑方必须无着可走（将死或困毙），否则是假题
+        run: python3 tools/pipe/check_mate.py app/src/main/assets/study/puzzles_mate.json
+
       - name: Test, lint and build APKs
         # bundleRelease (AAB) omitted: bundletool's peak heap was OOM-killing the 7 GB runner.
         run: ./gradlew testArmv8-DebugUnitTest testArmv8-dotprod-DebugUnitTest lintArmv8-Debug assembleRelease --stacktrace
