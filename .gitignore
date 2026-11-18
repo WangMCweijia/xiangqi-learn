@@ -64,3 +64,6 @@ app/src/main/assets/pikafish/*.nnue
 tools/pikafish/
 data/
 .upstream/
+
+# 本地下载/截图产物（158M，不入库）
+dist/
