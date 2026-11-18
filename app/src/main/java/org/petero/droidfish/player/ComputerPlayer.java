@@ -370,8 +370,8 @@ public class ComputerPlayer {
             // 分级弱手：扩 MultiPV 供抽签（弱手档由 Settings.resolveAiTier 决定）
             currentAiTier = gameController != null && gameController.settings != null
                     ? gameController.settings.resolveAiTier() : null;
-            if (currentAiTier != null && currentAiTier.useWeakPlay) {
-                uciEngine.setOption("MultiPV", currentAiTier.maxPv);
+            if (currentAiTier != null && currentAiTier.getUseWeakPlay()) {
+                uciEngine.setOption("MultiPV", currentAiTier.getMaxPv());
             } else if (maxPV <= 1) {
                 // 非分析场景复位为单 PV，避免上一局弱手档的 MultiPV=6 残留
                 uciEngine.setOption("MultiPV", 1);
@@ -596,13 +596,13 @@ public class ComputerPlayer {
 
     /** 弱手档：从 MultiPV 候选里按 WeakPlay 规则抽签替换引擎首选。 */
     private String maybeWeaken(String bestMoveStr) {
-        if (currentAiTier == null || !currentAiTier.useWeakPlay) return bestMoveStr;
+        if (currentAiTier == null || !currentAiTier.getUseWeakPlay()) return bestMoveStr;
         ArrayList<PvInfo> candidates = new ArrayList<>();
         for (PvInfo pi : statPvInfo) {
             if (pi != null && !pi.pv.isEmpty()) candidates.add(pi);
         }
         if (candidates.isEmpty()) return bestMoveStr;
-        String picked = WeakPlay.pickUcci(candidates, currentAiTier.spreadCp);
+        String picked = WeakPlay.INSTANCE.pickUcci(candidates, currentAiTier.getSpreadCp());
         if (picked == null || picked.isEmpty()) return bestMoveStr;
         if (!picked.equals(bestMoveStr)) {
             Log.d("ComputerPlayer", "weakplay: " + bestMoveStr + " -> " + picked

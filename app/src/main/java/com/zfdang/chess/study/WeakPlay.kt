@@ -55,6 +55,7 @@ object WeakPlay {
      * @param spreadCp 控制随机性：差 spreadCp 的着法概率约为最佳的 1/e
      * @return 抽中的首着 UCCI 字符串；候选为空返回 null（调用方回退引擎首选）
      */
+    @JvmOverloads
     fun pickUcci(candidates: List<PvInfo>, spreadCp: Int, random: Random = Random.Default): String? {
         val valid = candidates.filter { it.pv.isNotEmpty() }
         if (valid.isEmpty()) return null
