@@ -135,6 +135,22 @@ def parse_one(path):
         return ("__error__", "%s: %s" % (os.path.basename(path), e))
 
 
+def save_checkpoint(path, puzzles):
+    """原子写断点（先写 .tmp 再 replace，避免写一半被打断留下坏文件）。"""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "puzzles": puzzles}, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def load_checkpoint(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get("puzzles", [])
+    except Exception:
+        return []
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--engine", required=True)
@@ -143,6 +159,8 @@ def main():
     ap.add_argument("--dirs", nargs="*", default=DEFAULT_DIRS)
     ap.add_argument("--limit", type=int, default=0, help="max puzzles per dir (0 = all)")
     ap.add_argument("--depth-margin", type=int, default=4)
+    ap.add_argument("--resume", action="store_true",
+                    help="从 <out>.partial 续跑（按 FEN 去重，已处理的题不会重算引擎）")
     args = ap.parse_args()
 
     files = collect_xqf(args.dirs)
@@ -155,6 +173,14 @@ def main():
     seen_fens = set()
     stats = {"parsed": 0, "verify_ok": 0, "engine_line": 0, "dup": 0, "multi": 0,
              "parse_fail": 0, "no_mate": 0, "unstable": 0}
+    ckpt_path = args.out + ".partial"
+    last_ckpt = 0
+    if args.resume:
+        puzzles = load_checkpoint(ckpt_path)
+        for p in puzzles:
+            seen_fens.add(p["fen"])
+        last_ckpt = len(puzzles)
+        print("resume from checkpoint, already have", len(puzzles), "puzzles")
 
     for i, path in enumerate(files):
         rel = os.path.relpath(path, ASSETS_XQF).replace("\\", "/")
@@ -229,6 +255,11 @@ def main():
             stats["multi"] += 1
         fname = os.path.basename(path)
         theme_m = MATE_THEMES.search(rel)
+        # 多解题：同长度的其它杀路，既存首着（给训练时"另一种杀法"提示），
+        # 也存完整 PV（用户真走了另一条杀路时，后续防守/进攻按这条线继续走）。
+        alt_lines = [pv[:uci_mate] for score, pv in ranked2[1:]
+                     if score.startswith("mate") and int(score.split()[1]) == uci_mate
+                     and len(pv) >= uci_mate]
         puzzles.append({
             "id": "mate-%04d" % len(puzzles),
             "fen": fen,
@@ -239,15 +270,24 @@ def main():
             "theme": theme_m.group(1) if theme_m else "",
             "source": rel,
             "alternatives": [mv for _, mv in ranked2[1:]],
+            "altLines": alt_lines,
             "multi": multi,
         })
         if (i + 1) % 50 == 0:
-            print("progress %d/%d ok=%d" % (i + 1, len(files), stats["verify_ok"]))
+            print("progress %d/%d ok=%d" % (i + 1, len(files), stats["verify_ok"]), flush=True)
+        # 断点：每 25 题落一次盘。脚本只在结束时写文件的话，跑到一半被杀就全丢
+        # （本项目已经因此白跑过一次）。续跑时按 FEN 去重，已处理的题会被 dup 分支跳过。
+        if len(puzzles) % 25 == 0 and len(puzzles) > 0 and len(puzzles) != last_ckpt:
+            last_ckpt = len(puzzles)
+            save_checkpoint(ckpt_path, puzzles)
 
     eng.quit()
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as f:
-        json.dump({"version": 1, "puzzles": puzzles}, f, ensure_ascii=False, indent=1)
+    save_checkpoint(args.out, puzzles)
+    try:
+        os.remove(ckpt_path)
+    except OSError:
+        pass
     print("stats:", stats)
     print("written:", args.out, "puzzles:", len(puzzles))
 
