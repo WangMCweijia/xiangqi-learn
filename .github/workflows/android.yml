@@ -91,17 +91,9 @@ jobs:
         # 原来 2232 条备选线里有 1533 条是走不完/末尾不终结的残线，留着就是骗人。
         run: python3 tools/pipe/verify_alts.py app/src/main/assets/study/puzzles_mate.json
 
-      - name: Test, lint and build APKs
-        # bundleRelease (AAB) omitted: bundletool's peak heap was OOM-killing the 7 GB runner.
-        # assembleArmv8-Debug 产出的 debug 包不依赖签名 Secrets，任何事件都能下载安装。
-        run: ./gradlew testArmv8-DebugUnitTest testArmv8-dotprod-DebugUnitTest lintArmv8-Debug assembleArmv8-Debug assembleRelease --stacktrace
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: chessfish-debug-${{ github.run_number }}
-          if-no-files-found: error
-          path: app/build/outputs/apk/armv8-/debug/*.apk
+      - name: Test, lint and build release APKs
+        # 只出发行版：release 包已由 Secrets 签名，PR/推送都可直接下载安装。
+        run: ./gradlew testArmv8-DebugUnitTest testArmv8-dotprod-DebugUnitTest lintArmv8-Debug assembleRelease --stacktrace
 
       - name: Create ZIP armv8
         working-directory: ./app/build/outputs/apk/armv8-/release/
