@@ -2,11 +2,15 @@ package com.zfdang.chess.views
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.content.res.AppCompatResources
 import com.zfdang.chess.GameActivity
@@ -15,6 +19,7 @@ import com.zfdang.chess.Settings
 import com.zfdang.chess.study.DailyRecipe
 import com.zfdang.chess.study.LevelCalibrator
 import com.zfdang.chess.study.LevelModel
+import com.zfdang.chess.study.OpeningQuestion
 import com.zfdang.chess.study.OpeningQuestions
 import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.PuzzleCategory
@@ -267,32 +272,67 @@ class StudyHubActivity : AppCompatActivity() {
     /** 杀法部分完成后：弹出开局常识题，然后定级。 */
     private fun settleAssessment() {
         val q = OpeningQuestions.pickOne()
-        val options = q.options.toTypedArray()
-        MaterialAlertDialogBuilder(this)
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+
+        // 不能 setMessage + setSingleChoiceItems：AlertController 在 mMessage 非空时不会装载列表视图，
+        // 结果就是只有题干、没有选项。这里题干和选项都放进自定义视图。
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), dp(8))
+        }
+        content.addView(TextView(this).apply {
+            text = q.question
+            textSize = 17f
+            setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
+        })
+        val group = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            setPadding(0, dp(12), 0, 0)
+        }
+        content.addView(group)
+
+        val dialog = MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
             .setTitle("最后一题 · 开局常识")
-            .setMessage(q.question)
-            .setSingleChoiceItems(options, -1) { dialog, which ->
-                dialog.dismiss()
-                val openingCorrect = if (which == q.answerIndex) 1 else 0
-                val level = StudySession.assessmentLevel(openingCorrect, 1)
-                store.saveLevel(level)
-                // 首测成绩直接作为初始滚动窗口，供配方引擎参考。
-                var state = store.loadProgress()
-                StudySession.results.forEach { r ->
-                    state = ProgressTracker.recordAnswer(state, StudyModule.MATE, r, LocalDate.now().toEpochDay())
-                }
-                state = ProgressTracker.recordAnswer(state, StudyModule.OPENING, openingCorrect == 1, LocalDate.now().toEpochDay())
-                store.saveProgress(state)
-                MaterialAlertDialogBuilder(this)
-                    .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
-                    .setTitle("测评完成")
-                    .setMessage("答对 ${StudySession.results.count { it } + openingCorrect}/${StudySession.results.size + 1}\n" +
-                            "定级：${LevelModel.title(level)}（$level 级）")
-                    .setPositiveButton("开始学习") { _, _ -> render() }
-                    .setCancelable(false)
-                    .show()
+            .setView(content)
+            .setCancelable(false)
+            .create()
+
+        q.options.forEachIndexed { index, option ->
+            val radio = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = option
+                textSize = 16f
+                setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
+                setPadding(0, dp(10), 0, dp(10))
             }
+            radio.setOnClickListener {
+                dialog.dismiss()
+                finishAssessment(q, index)
+            }
+            group.addView(radio)
+        }
+        dialog.show()
+    }
+
+    private fun finishAssessment(q: OpeningQuestion, selectedIndex: Int) {
+        val openingCorrect = if (selectedIndex == q.answerIndex) 1 else 0
+        val level = StudySession.assessmentLevel(openingCorrect, 1)
+        store.saveLevel(level)
+        // 首测成绩直接作为初始滚动窗口，供配方引擎参考。
+        var state = store.loadProgress()
+        StudySession.results.forEach { r ->
+            state = ProgressTracker.recordAnswer(state, StudyModule.MATE, r, LocalDate.now().toEpochDay())
+        }
+        state = ProgressTracker.recordAnswer(state, StudyModule.OPENING, openingCorrect == 1, LocalDate.now().toEpochDay())
+        store.saveProgress(state)
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("测评完成")
+            .setMessage("答对 ${StudySession.results.count { it } + openingCorrect}/${StudySession.results.size + 1}\n" +
+                    "定级：${LevelModel.title(level)}（$level 级）")
+            .setPositiveButton("开始学习") { _, _ -> render() }
             .setCancelable(false)
             .show()
     }
