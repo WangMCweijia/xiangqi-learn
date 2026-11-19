@@ -37,6 +37,12 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
     /** 已记录胜负的着法数，用于保证一局只记一次。 */
     private var recordedOutcomeForHistorySize: Int = -1
 
+    /**
+     * 用户执红（人机对局固定红方为用户）。从棋谱局面进入时用户不固定执一方，
+     * 置为 null 表示本局只是研习，不写入战绩，避免污染胜率与等级校准。
+     */
+    private var humanPlaysRed: Boolean? = true
+
     private lateinit var binding: ActivityGameBinding
     private lateinit var chessLayout: FrameLayout
 
@@ -168,6 +174,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         if(fenString != null){
             controller.startFENGame(fenString)
             isFromManual = true
+            humanPlaysRed = null // 研习局面：用户可能执任一方，不计入个人战绩
             controller.toggleComputerAutoPlay()
             binding.autoplaybt.setImageResource(R.drawable.pause_circle)
         }
@@ -229,6 +236,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         builder.setPositiveButton("开始新局") { dialog, which ->
             // User clicked Yes button
             controller.startNewGame()
+            humanPlaysRed = true // 新开人机对局：用户执红，恢复战绩记录
             updateGameHistory()
             if(controller.settings.red_go_first) {
                 setStatusText("新游戏，红方先行")
@@ -294,6 +302,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         builder.setPositiveButton("导入棋局", DialogInterface.OnClickListener { dialog, which ->
             val userInput = input.text.toString()
             controller.startFENGame(userInput)
+            humanPlaysRed = true // 导入局面继续人机对局，用户仍执红
             // Handle the input string here
         })
         builder.setNegativeButton("取消", DialogInterface.OnClickListener { dialog, which ->
@@ -451,9 +460,9 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             GameStatus.CHECKMATE -> {
                 message?.let { setStatusText(it) }
                 soundPlayer.checkmate()
-                // 将死时"该走子的一方"就是被将死的一方。人机对局中电脑执黑（见 GameController 自动走黑），
-                // 所以红方轮走被将死 = 用户输了。
-                recordGameOutcome(if (controller.isRedTurn()) 0.0 else 1.0)
+                // updateGameStatus 在 toggleTurn 之后调用，所以 currentBoard.bRedGo 就是被将死的一方。
+                // 不能再用 isRedTurn()（它实际含义是"等待用户走棋"），用户执黑或研习局面时会记反。
+                recordMateOutcome()
             }
             GameStatus.SELECT -> {
                 message?.let { setStatusText(it) }
@@ -463,7 +472,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             GameStatus.LOSE -> message?.let { setStatusText(it) }
             GameStatus.DRAW -> {
                 message?.let { setStatusText(it) }
-                recordGameOutcome(0.5)
+                if (humanPlaysRed != null && controller.isComputerPlaying) recordGameOutcome(0.5)
             }
             GameStatus.ENGINE -> message?.let { setStatusText(it) }
             null -> TODO()
@@ -508,10 +517,25 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             val store = com.zfdang.chess.study.StudyStore(this)
             val state = com.zfdang.chess.study.ProgressTracker.recordGame(store.loadProgress(), result)
             store.saveProgress(state)
+            // 结算回写：一局实战计入当日配方的"实战"盘数。
+            store.addRecipeDone(
+                java.time.LocalDate.now().toEpochDay(),
+                com.zfdang.chess.study.StudyModule.PLAY,
+                1,
+            )
             Log.d("PlayActivity", "recorded game outcome=$result, total=${state.recentGames.size}")
         } catch (e: Exception) {
             Log.w("PlayActivity", "record game outcome failed", e)
         }
+    }
+
+    /** 按实际被将死的一方换算成用户的胜负；非人机对局或研习局面不记战绩。 */
+    private fun recordMateOutcome() {
+        val humanRed = humanPlaysRed ?: return
+        if (!controller.isComputerPlaying) return
+        val redIsMated = controller.game.currentBoard.bRedGo
+        // 被将死的一方 == 用户执的一方 → 负；否则用户将死了对方 → 胜。
+        recordGameOutcome(if (redIsMated == humanRed) 0.0 else 1.0)
     }
 
     // create fun to handle onbackpressed

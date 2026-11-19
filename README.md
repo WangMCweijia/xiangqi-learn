@@ -41,7 +41,7 @@
 | [下载 dotprod 版](https://fish.zfdang.com/apk/chessfish-armv8-dotprod.zip) | 推荐优先安装，需要设备支持 ARM dotprod 指令 |
 | [下载普通 armv8 版](https://fish.zfdang.com/apk/chessfish-armv8.zip) | ARM64 通用版；dotprod 版无法正常运行时回退到此版本 |
 
-下载 ZIP 后解压，打开其中的 APK，按 Android 提示完成安装。更新时请选择相同版本类型。发布附件中的 AAB 用于应用商店发布，不是可直接安装的 APK。
+下载 ZIP 后解压，打开其中的 APK，按 Android 提示完成安装。更新时请选择相同版本类型。
 
 ## 从源码构建
 
@@ -68,6 +68,23 @@
 ```
 
 APK 位于 `app/build/outputs/apk/`。`./gradlew assembleRelease bundleRelease` 可构建两个版本的 release APK 与 AAB。
+
+### release 签名
+
+仓库不保存任何 keystore 或口令。构建 release 前，二选一提供签名材料：
+
+- 根目录新建 `keystore.properties`（已被 `.gitignore` 忽略）：
+
+  ```properties
+  storeFile=/absolute/path/to/release.jks
+  storePassword=***
+  keyAlias=***
+  keyPassword=***
+  ```
+
+- 或设置环境变量 `RELEASE_STORE_FILE`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`（CI 即用此方式）。
+
+两者都未提供时，release APK 会以未签名形式产出。GitHub Actions 从 Secrets 读取 `RELEASE_KEYSTORE_BASE64`（jks 的 base64）与上述三个口令/别名变量。
 
 ## 网站文档
 
@@ -107,3 +124,10 @@ bash updateApk.sh
 - [DroidFish](https://github.com/petero/droidfish)：引擎通信相关代码参考。
 - [ChineseChess](https://github.com/kongxiangchx/ChineseChess)：Android 中国象棋项目参考。
 - [cchess](https://github.com/walker8088/cchess)：Python 中国象棋库参考。
+
+### 许可证与第三方声明
+
+- 本项目原创代码以 **MIT** 许可证发布，全文见 [LICENSE](LICENSE)。
+- 发布的应用通过 JNI 静态链接 **GPLv3** 的 Pikafish 引擎，因此 APK/AAB 二进制整体按 **GPLv3** 分发；许可证全文随包放在 `assets/licenses/Copying.txt`，源码获取方式见 [UPSTREAM.md](app/src/main/cpp/pikafish/UPSTREAM.md)。
+- NNUE 权重另受 [NNUE-License.md](app/src/main/assets/pikafish/NNUE-License.md) 约束（仅限合法用途，未经许可不得商用）。
+- 完整的第三方组件清单见根目录 [NOTICE](NOTICE)。

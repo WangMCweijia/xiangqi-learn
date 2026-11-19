@@ -16,6 +16,8 @@ on:
     types: [closed]
     paths-ignore:
       - 'docs/**'
+  # 手动触发：不合并代码也能在 GitHub 上产出可安装的 debug APK。
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,6 +52,27 @@ jobs:
       - name: Fetch large assets from upstream tarball
         run: bash scripts/fetch-upstream-assets.sh
 
+      - name: Configure release signing
+        # 签名文件与口令只从仓库 Secrets 读取，代码库中不保留任何 keystore。
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::warning::RELEASE_KEYSTORE_BASE64 未配置，release APK 将未签名"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.jks"
+          cat > keystore.properties <<EOF
+          storeFile=$RUNNER_TEMP/signing/release.jks
+          storePassword=$RELEASE_STORE_PASSWORD
+          keyAlias=$RELEASE_KEY_ALIAS
+          keyPassword=$RELEASE_KEY_PASSWORD
+          EOF
+
       - name: Verify puzzle bank consistency
         # 门禁：题库正解必须在它自己的局面上走得通（v1 曾有 1/3 题目坐标错位，用户走对也判错）
         run: python3 tools/pipe/verify_bank.py app/src/main/assets/study/puzzles_mate.json
@@ -68,8 +91,8 @@ jobs:
         # 原来 2232 条备选线里有 1533 条是走不完/末尾不终结的残线，留着就是骗人。
         run: python3 tools/pipe/verify_alts.py app/src/main/assets/study/puzzles_mate.json
 
-      - name: Test, lint and build APKs
-        # bundleRelease (AAB) omitted: bundletool's peak heap was OOM-killing the 7 GB runner.
+      - name: Test, lint and build release APKs
+        # 只出发行版：release 包已由 Secrets 签名，PR/推送都可直接下载安装。
         run: ./gradlew testArmv8-DebugUnitTest testArmv8-dotprod-DebugUnitTest lintArmv8-Debug assembleRelease --stacktrace
 
       - name: Create ZIP armv8
@@ -94,11 +117,10 @@ jobs:
           mkdir -p release-staging
           cp app/build/outputs/apk/armv8-/release/chessfish-armv8.zip release-staging/
           cp app/build/outputs/apk/armv8-dotprod-/release/chessfish-armv8-dotprod.zip release-staging/
-          cp app/build/outputs/bundle/armv8-Release/*.aab release-staging/
-          cp app/build/outputs/bundle/armv8-dotprod-Release/*.aab release-staging/
 
-      - name: Upload APK artifacts on push
-        if: github.event_name == 'push'
+      - name: Upload release APK artifacts
+        # PR 也上传：配置了签名 Secrets 后，评审阶段就能直接下载已签名的 release 包验证。
+        if: github.event_name != 'pull_request_target'
         uses: actions/upload-artifact@v4
         with:
           name: chessfish-apks-${{ github.run_number }}
@@ -148,5 +170,4 @@ jobs:
           gh release upload "tag-${REVISION}" \
             release-assets/chessfish-armv8.zip \
             release-assets/chessfish-armv8-dotprod.zip \
-            release-assets/*.aab \
             --repo "$GITHUB_REPOSITORY" --clobber

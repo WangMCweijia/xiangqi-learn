@@ -1,6 +1,7 @@
 import com.android.build.gradle.internal.api.BaseVariantOutputImpl
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -14,6 +15,25 @@ fun gitVersion(): Int {
         commandLine("git", "rev-list", "HEAD", "--count")
     }.standardOutput.asText.get().trim().toInt()
 }
+
+// 签名material不入库：本地放在根目录 keystore.properties（已被 .gitignore 忽略），
+// CI 通过 RELEASE_* 环境变量注入。两处都没有时 release 产物为未签名 APK。
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun signingValue(env: String, key: String): String? =
+    System.getenv(env)?.takeIf { it.isNotBlank() }
+        ?: keystoreProperties.getProperty(key)?.takeIf { it.isNotBlank() }
+
+val releaseStorePath = signingValue("RELEASE_STORE_FILE", "storeFile")
+val releaseStorePassword = signingValue("RELEASE_STORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingValue("RELEASE_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = signingValue("RELEASE_KEY_PASSWORD", "keyPassword")
+val hasReleaseSigning = listOf(
+    releaseStorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword
+).all { it != null }
 
 android {
     namespace = "com.zfdang.chess"
@@ -81,17 +101,23 @@ android {
     // Example of declaring Android signing configs using Gradle Kotlin DSL
     signingConfigs {
         create("release") {
-            storeFile = file("cchess.release.jks")
-            keyAlias = "cchess"
-            storePassword = "cchess-store-pwd"
-            keyPassword = "cchess-key-pwd"
+            if (hasReleaseSigning) {
+                storeFile = rootProject.file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs["release"]
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs["release"]
+            } else {
+                logger.warn("未配置 release 签名（keystore.properties 或 RELEASE_* 环境变量），产物将保持未签名")
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -146,3 +172,11 @@ val stageInformationAssets by tasks.registering(Copy::class) {
 }
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/informationAssets"))
 tasks.named("preBuild") { dependsOn(stageInformationAssets) }
+
+// GPLv3 要求二进制分发时随附许可证文本：把 Pikafish 的 COPYING 打进 APK 资产。
+val stagePikafishLicense by tasks.registering(Copy::class) {
+    from(file("src/main/cpp/pikafish/Copying.txt"))
+    into(layout.buildDirectory.dir("generated/licenseAssets/licenses"))
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/licenseAssets"))
+tasks.named("preBuild") { dependsOn(stagePikafishLicense) }

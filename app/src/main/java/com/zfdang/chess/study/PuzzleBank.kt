@@ -17,8 +17,15 @@ data class Puzzle(
     /** 杀法主题（来自古谱目录名），可能为空。 */
     val theme: String,
     val source: String,
+    /**
+     * 经 verify_alts.py 校验过的备选正解线（完整着法序列，含各自的防守应着）。
+     * 360/744 道题有多解数据；判定时优先与这些线比对，失败才回落到运行时引擎核验。
+     */
+    val alternatives: List<List<String>> = emptyList(),
+    /** 所有能成杀的首着（含正解首着），由题库流水线枚举。 */
+    val firstMoves: List<String> = emptyList(),
 ) {
-    /** 局面子力总数（从 FEN 数出），用于区分中局/残局题材。 */
+    /** 局面子力总数（从 FEN 数出），用于区分多子力/少子力杀法题材。 */
     val pieceCount: Int by lazy { countPieces(fen) }
 
     companion object {
@@ -31,13 +38,13 @@ data class Puzzle(
  * 训练题材。题库只有一套数据（都是引擎验证过的连杀题），
  * 按「子力数 + 连杀步数」切出不同训练侧重，避免为凑模块而编内容：
  * - MATE：不筛，全库随机（基础连杀）
- * - MIDDLEGAME：子力多（≥16）且需要多步入局 —— 中局弃子入局的典型形态
- * - ENDGAME：子力精简（≤10）—— 残局收束、精确计算
+ * - MIDDLEGAME：子力多（≥16）且需要多步入局 —— 多子力杀法
+ * - ENDGAME：子力精简（≤10）—— 少子力杀法
  */
 enum class PuzzleCategory(val label: String) {
     MATE("杀法"),
-    MIDDLEGAME("中局"),
-    ENDGAME("残局"),
+    MIDDLEGAME("多子力杀法"),
+    ENDGAME("少子力杀法"),
 }
 
 /**
@@ -72,6 +79,15 @@ object PuzzleBank {
                         steps = p.optInt("steps", 0),
                         theme = p.optString("theme", ""),
                         source = p.optString("source", ""),
+                        alternatives = p.optJSONArray("alternatives")?.let { alts ->
+                            (0 until alts.length()).map { i ->
+                                val line = alts.getJSONArray(i)
+                                (0 until line.length()).map { line.getString(it) }
+                            }
+                        } ?: emptyList(),
+                        firstMoves = p.optJSONArray("firstMoves")?.let { fm ->
+                            (0 until fm.length()).map { fm.getString(it) }
+                        } ?: emptyList(),
                     )
                 }
             }
@@ -142,9 +158,9 @@ object PuzzleBank {
         val usable = all.filter { it.steps <= MAX_STEPS }
         return when (category) {
             PuzzleCategory.MATE -> usable
-            // 中局：子力多、且需要多步入局（弃子强攻的典型形态）
+            // 多子力杀法：子力多、且需要多步入局
             PuzzleCategory.MIDDLEGAME -> usable.filter { it.pieceCount >= 16 && it.steps >= 4 }
-            // 残局：子力精简，练精确收束
+            // 少子力杀法：子力精简，练精确收束
             PuzzleCategory.ENDGAME -> usable.filter { it.pieceCount <= 10 && it.steps >= 3 }
         }
     }

@@ -370,9 +370,12 @@ public class ComputerPlayer {
             // 分级弱手：扩 MultiPV 供抽签（弱手档由 Settings.resolveAiTier 决定）
             currentAiTier = gameController != null && gameController.settings != null
                     ? gameController.settings.resolveAiTier() : null;
-            if (currentAiTier != null && currentAiTier.getUseWeakPlay()) {
+            // 核验搜索（goCmdOverride）不参与弱手抽签，也不扩 MultiPV：
+            // 多 PV 会稀释 1.5 秒的搜索预算，浅搜证不出杀就会被当成"这步不成杀"。
+            boolean verifySearch = sr.goCmdOverride != null;
+            if (!verifySearch && currentAiTier != null && currentAiTier.getUseWeakPlay()) {
                 uciEngine.setOption("MultiPV", currentAiTier.getMaxPv());
-            } else if (maxPV <= 1) {
+            } else if (maxPV <= 1 || verifySearch) {
                 // 非分析场景复位为单 PV，避免上一局弱手档的 MultiPV=6 残留
                 uciEngine.setOption("MultiPV", 1);
             }
@@ -596,6 +599,9 @@ public class ComputerPlayer {
 
     /** 弱手档：从 MultiPV 候选里按 WeakPlay 规则抽签替换引擎首选。 */
     private String maybeWeaken(String bestMoveStr) {
+        SearchRequest sr = searchRequest;
+        // 核验搜索要的是引擎真实首选（最顽强防守），不能套用弱手档的随机抽签
+        if (sr != null && sr.goCmdOverride != null) return bestMoveStr;
         if (currentAiTier == null || !currentAiTier.getUseWeakPlay()) return bestMoveStr;
         ArrayList<PvInfo> candidates = new ArrayList<>();
         for (PvInfo pi : statPvInfo) {
@@ -613,6 +619,12 @@ public class ComputerPlayer {
 
     private void reportMove(String bestMoveStr, String nextPonderMoveStr) {
         SearchRequest sr = searchRequest;
+        // 核验搜索（带 goCmdOverride）依赖 GameController 里 multiPVs 的最终 mate 分值。
+        // notifyListener 有 100ms 节流，bestmove 前最后一次 info 可能没来得及发出去，
+        // 这里强制补发最终 PV，避免拿旧快照把"另解仍能成杀"误判成"不成杀"。
+        if (sr != null && sr.goCmdOverride != null) {
+            searchListener.notifyPV(engineState.searchId, sr.currBoard, statPvInfo, sr.ponderMove);
+        }
         engineListener.notifySearchResult(engineState.searchId,
                 maybeWeaken(bestMoveStr), nextPonderMoveStr);
     }

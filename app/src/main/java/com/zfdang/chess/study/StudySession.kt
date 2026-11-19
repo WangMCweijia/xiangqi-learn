@@ -17,7 +17,6 @@ object StudySession {
     var results: MutableList<Boolean> = mutableListOf()
     var mode: Mode = Mode.PRACTICE
     var module: StudyModule = StudyModule.MATE
-    var startElapsedMs: Long = 0
     /** 训练结果是否已被学习中心取走（防止每次 onResume 都弹一次小结）。 */
     var resultsConsumed: Boolean = true
 
@@ -28,7 +27,6 @@ object StudySession {
         this.mode = mode
         this.module = module
         resultsConsumed = false
-        startElapsedMs = android.os.SystemClock.elapsedRealtime()
     }
 
     /** 取走本次训练结果（取一次即清空标记）；非训练模式或已取过则返回空。 */
@@ -47,13 +45,9 @@ object StudySession {
 
     fun hasNext(): Boolean = index < puzzles.size
 
-    fun secondsUsed(): Int =
-        ((android.os.SystemClock.elapsedRealtime() - startElapsedMs) / 1000).toInt()
-
-    /** 测评完成：按实际出题量比例定级。开局常识题由 Hub 侧另行计分后传入。 */
+    /** 测评完成：按每题的实际难度（连杀步数）取证定级，开局常识题另行传入。 */
     fun assessmentLevel(extraCorrect: Int = 0, extraTotal: Int = 0): Int {
-        val correct = results.count { it } + extraCorrect
-        val total = results.size + extraTotal
-        return LevelModel.levelFromAssessmentScaled(correct, total, secondsUsed())
+        val mate = puzzles.take(results.size).zip(results) { p, ok -> p.steps to ok }
+        return LevelModel.levelFromAssessment(mate, extraCorrect, extraTotal)
     }
 }

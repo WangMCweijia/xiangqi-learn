@@ -1,0 +1,36 @@
+ChessFish (象棋鱼) 第三方组件与许可证声明
+==========================================
+
+本文件说明发布的应用（APK/AAB）中包含的第三方组件及其许可义务。
+
+1. 本项目原创代码
+-----------------
+Copyright (c) 2024 Zhengfa Dang
+以 MIT 许可证发布，全文见根目录 LICENSE。
+
+2. Pikafish 中国象棋引擎（GPLv3）
+---------------------------------
+- 上游：https://github.com/official-pikafish/Pikafish
+- 版本：Pikafish-2026-09-06，commit 4c17cee11f888ae1d48a9494f2e2239f019f0a1f
+- 许可证：GNU General Public License v3.0
+- 许可证全文：app/src/main/cpp/pikafish/Copying.txt
+- 上游说明与构建适配：app/src/main/cpp/pikafish/UPSTREAM.md
+
+Pikafish 通过 JNI 编译进 APK，因此发布的应用二进制整体构成 GPLv3 作品，
+按 GPLv3 分发。随包在 assets/licenses/Copying.txt 提供许可证全文。
+
+对应源码的获取方式：
+- 本项目完整源码（含 JNI 桥接与构建脚本）即本仓库；
+- Pikafish 上游源码为上述 commit 对应的官方快照，
+  仓库内 app/src/main/cpp/pikafish/src/ 也是该快照（含 UPSTREAM.md 记录的少量 Android 适配）。
+
+3. Pikafish NNUE 权重
+---------------------
+- 文件：app/src/main/assets/pikafish/pikafish-2026-09-06.nnue（由 scripts/fetch-upstream-assets.sh 拉取，仓库不跟踪二进制）
+- 许可证：Pikafish NNUE License，全文见 app/src/main/assets/pikafish/NNUE-License.md
+- 要点：仅限合法用途；未经许可不得商用。
+- 哈希与来源记录见 app/src/main/cpp/pikafish/UPSTREAM.md。
+
+4. 其他参考项目
+---------------
+DroidFish、ChineseChess、cchess 等仅作实现参考，未以源码形式打包进应用。

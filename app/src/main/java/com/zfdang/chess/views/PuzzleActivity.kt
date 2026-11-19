@@ -59,6 +59,11 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     private lateinit var nextButton: Button
 
     private lateinit var puzzle: Puzzle
+    /**
+     * 当前正在执行的着法线。默认是题库正解；用户走了题库自带备选线里的着法时，
+     * 切换到那条完整备选线，后续防守也按它播，不必逐步惊动引擎。
+     */
+    private var activeLine: List<String> = emptyList()
     /** 已播完 solution 的着法数（奇数为攻方、偶数为防守方）。 */
     private var solutionIdx = 0
     private var solved = false
@@ -135,6 +140,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
 
     private fun loadPuzzle(p: Puzzle) {
         puzzle = p
+        activeLine = p.solution
         solutionIdx = 0
         solved = false
         usedHint = false
@@ -184,15 +190,29 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         val attackerStep = controller.game.history.size % 2 == 1
         val deliveredMate = attackerStep && controller.game.isGameOver
         // 把对方将死/困毙即算解出：多解、旧题库错解都不会把正确着法判错
-        val expected = puzzle.solution.getOrNull(solutionIdx)
+        val expected = activeLine.getOrNull(solutionIdx)
         val actual = last.ucciString
-        val played = controller.game.history.joinToString(",") { it.ucciString }
+        val playedBefore = controller.game.history.dropLast(1).map { it.ucciString }
+        val played = playedBefore.joinToString(",") + "," + actual
         android.util.Log.d(
             "PuzzleDebug",
             "validate idx=$solutionIdx attacker=$attackerStep expected=$expected " +
                 "actual=$actual over=${controller.game.isGameOver} driven=$engineDriven hist=$played"
         )
         if (!attackerStep) return // 防守着法（题库脚本或引擎出的），无需判定
+        // 题库自带备选正解线（离线枚举、verify_alts 校验过）：命中即切换整条线，后续防守照播。
+        // 这比运行时引擎核验可靠得多，也避免"另解被直接悔棋"。
+        if (!engineDriven && !deliveredMate && expected != actual && playedBefore.size == solutionIdx) {
+            val alt = PuzzleJudge.matchAlternative(puzzle.alternatives, solutionIdx, playedBefore, actual)
+            if (alt != null) {
+                android.util.Log.d("PuzzleDebug", "alt line matched at idx=$solutionIdx move=$actual")
+                activeLine = alt
+                solutionIdx += 1
+                statusView.text = "正确（题库备选解法）！看防守方应对…"
+                scheduleDefenseMove()
+                return
+            }
+        }
         when (PuzzleJudge.classify(expected, actual, attackerStep, deliveredMate, engineDriven)) {
             PuzzleJudge.Verdict.ACCEPT -> {
                 if (!deliveredMate && !engineDriven && expected != null && expected == actual) {
@@ -255,7 +275,11 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
      * 发起一次引擎核验，代管 verifying/awaitingDefense 两个标志与看门狗。
      * 引擎不可用或超时（[VERDICT_TIMEOUT_MS]）走 [onFail]，界面不会卡在"核验中"。
      */
-    private fun withEngineVerdict(onVerdict: (mating: Boolean, defense: String?) -> Unit, onFail: () -> Unit) {
+    private fun withEngineVerdict(
+        onVerdict: (mating: Boolean, defense: String?) -> Unit,
+        onFail: () -> Unit,
+        attempt: Int = 0,
+    ) {
         if (verifying || finished) return
         verifying = true
         awaitingDefense = true
@@ -274,6 +298,16 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
             handled = true
             verifying = false
             awaitingDefense = false
+            // 引擎冷启动/控制器状态切换期间可能暂时发起不了核验；
+            // 先短暂重试，别把"核验还没就绪"直接当成"这步走错了"。
+            if (attempt < 2 && myGen == gen && !finished && !isDestroyed && !isFinishing) {
+                handler.postDelayed({
+                    if (!finished && myGen == gen && !isDestroyed && !isFinishing) {
+                        withEngineVerdict(onVerdict, onFail, attempt + 1)
+                    }
+                }, 200)
+                return
+            }
             onFail()
             return
         }
@@ -363,7 +397,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
             onSolved()
             return
         }
-        val defense = puzzle.solution.getOrNull(solutionIdx)
+        val defense = activeLine.getOrNull(solutionIdx)
         if (defense == null) {
             // 正解线走完了（正常情况最后一步就是将死，这里只是兜底，避免停在一个走不下去的局面）
             android.util.Log.d("PuzzleDebug", "solution exhausted at idx=$solutionIdx")
@@ -430,8 +464,9 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     private fun recordToStore(correct: Boolean) {
         if (StudySession.mode != StudySession.Mode.PRACTICE) return
         val store = StudyStore(this)
-        val today = LocalDate.now().toEpochDay().toInt().toLong()
-        val state = ProgressTracker.recordAnswer(store.loadProgress(), StudySession.module, correct, today)
+        val today = LocalDate.now().toEpochDay()
+        // 带上题号：错题本要能记住"哪一道"，而不是只记一个数字。
+        val state = ProgressTracker.recordAnswer(store.loadProgress(), StudySession.module, correct, today, puzzle.id)
         store.saveProgress(state)
     }
 
@@ -443,6 +478,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         // 重置到题目局面再从头演示，避免半途状态错乱。
         gen += 1
         controller.startFENGame(puzzle.fen)
+        activeLine = puzzle.solution
         solutionIdx = 0
         playNextSolutionMove()
     }
@@ -494,7 +530,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
                     statusView.text = "这道题已改由引擎应招，提示不可用；可点\"看答案\"看正解"
                     return
                 }
-                val expected = puzzle.solution.getOrNull(solutionIdx) ?: return
+                val expected = activeLine.getOrNull(solutionIdx) ?: return
                 val (fx, fy) = PuzzleBank.positionFromUcci(expected)
                 val piece = controller.game.currentBoard.getPieceByPosition(Position(fx, fy))
                 if (!Piece.isValid(piece)) {
@@ -539,9 +575,8 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     /**
      * 错题复习消账。
      *
-     * recordAnswer 写错题只往队列里加，从不结算 —— 于是"今日到期错题 N 题"天天涨、
-     * 永远做不完，配方里的复习项就变成一句永远清不掉的废话。
-     * 这里在训练结束时按本次做题结果冲抵今日到期量（全对才毕业，否则推后 7 天）。
+     * 按题号逐题结算：做对的老题从队列毕业，做错的推进到下一段间隔；
+     * 本次没做到的题保持原状。队列里只记题号后，结算才真正对应到"这一道"。
      */
     private fun settleDueReviews() {
         if (StudySession.mode != StudySession.Mode.PRACTICE) return
@@ -550,10 +585,10 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
             val store = StudyStore(this)
             val today = LocalDate.now().toEpochDay()
             var state = store.loadProgress()
-            val due = ProgressTracker.dueReviews(state, today)
-            if (due <= 0) return
-            val settled = minOf(StudySession.results.size, due)
-            state = ProgressTracker.settleReview(state, today, settled, StudySession.results.all { it })
+            if (ProgressTracker.dueReviews(state, today) <= 0) return
+            // puzzles 与 results 按完成顺序一一对应：第 n 个结果就是第 n 道题。
+            val perPuzzle = StudySession.puzzles.zip(StudySession.results).map { (p, ok) -> p.id to ok }
+            state = ProgressTracker.settleReview(state, today, perPuzzle)
             store.saveProgress(state)
         } catch (e: Exception) {
             android.util.Log.w("PuzzleDebug", "settleDueReviews failed", e)
@@ -627,9 +662,9 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
 
     private companion object {
         /**
-         * 等引擎核验的上限。引擎侧的 go 命令是 movetime 1500，
-         * 再留 2 秒给排队与 IPC；超时按"未确认"处理（判错），界面不会一直挂着。
+         * 等引擎核验的上限。引擎侧的 go 命令是 movetime 2500，
+         * 再留 2.5 秒给排队、引擎冷启动与 IPC；超时按"未确认"处理（判错），界面不会一直挂着。
          */
-        const val VERDICT_TIMEOUT_MS = 3500L
+        const val VERDICT_TIMEOUT_MS = 5000L
     }
 }

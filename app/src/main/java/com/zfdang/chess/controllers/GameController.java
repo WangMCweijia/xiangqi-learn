@@ -137,8 +137,8 @@ public class GameController implements EngineListener, SearchListener {
         return true;
     }
 
-    /** 核验用的 go 命令：1.5 秒足够证出练习题的杀法，又不会让界面等太久。 */
-    private static final String MATE_VERIFY_GO_CMD = "go movetime 1500";
+    /** 核验用的 go 命令：2.5 秒。另解往往比题库首选更长，1.5 秒会在中长杀上误判"不成杀"。 */
+    private static final String MATE_VERIFY_GO_CMD = "go movetime 2500";
 
     public Settings settings = null;
 
@@ -729,6 +729,11 @@ public class GameController implements EngineListener, SearchListener {
                     && multiPVsSearchId == searchId) {
                 PvInfo top = snapshot.get(0);
                 mating = PuzzleJudge.INSTANCE.engineProvesRedMate(top.isMate(), top.getScore());
+            } else {
+                // 核验结果只在"这次搜索的 PV"上成立；空快照/旧快照一律不放行，但要把原因记下来
+                Log.d("GameController", "Mate verify: no usable PV, snapshotEmpty="
+                        + (snapshot == null || snapshot.isEmpty())
+                        + ", pvId=" + multiPVsSearchId + ", searchId=" + searchId);
             }
             Log.d("GameController", "Mate verify: mating=" + mating + ", bestDefense=" + bestMove);
             // 回调里可能要摆子（走防守），放到 UI 线程上做，和 movePiece 串行
