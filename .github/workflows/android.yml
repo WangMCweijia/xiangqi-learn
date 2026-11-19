@@ -95,14 +95,6 @@ jobs:
         # 只出发行版：release 包已由 Secrets 签名，PR/推送都可直接下载安装。
         run: ./gradlew testArmv8-DebugUnitTest testArmv8-dotprod-DebugUnitTest lintArmv8-Debug assembleRelease --stacktrace
 
-      - name: Create ZIP armv8
-        working-directory: ./app/build/outputs/apk/armv8-/release/
-        run: zip -r ./chessfish-armv8.zip ./*.apk
-
-      - name: Create ZIP armv8-dotprod
-        working-directory: ./app/build/outputs/apk/armv8-dotprod-/release/
-        run: zip -r ./chessfish-armv8-dotprod.zip ./*.apk
-
       - name: Get git revision
         id: revision
         run: |
@@ -115,8 +107,9 @@ jobs:
         if: github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true
         run: |
           mkdir -p release-staging
-          cp app/build/outputs/apk/armv8-/release/chessfish-armv8.zip release-staging/
-          cp app/build/outputs/apk/armv8-dotprod-/release/chessfish-armv8-dotprod.zip release-staging/
+          cp app/build/outputs/apk/armv8-/release/*.apk release-staging/
+          cp app/build/outputs/apk/armv8-dotprod-/release/*.apk release-staging/
+          ls -l release-staging
 
       - name: Upload release APK artifacts
         # PR 也上传：配置了签名 Secrets 后，评审阶段就能直接下载已签名的 release 包验证。
@@ -168,6 +161,5 @@ jobs:
               --generate-notes
           fi
           gh release upload "tag-${REVISION}" \
-            release-assets/chessfish-armv8.zip \
-            release-assets/chessfish-armv8-dotprod.zip \
+            release-assets/*.apk \
             --repo "$GITHUB_REPOSITORY" --clobber
