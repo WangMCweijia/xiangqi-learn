@@ -297,17 +297,25 @@ class StudyHubActivity : AppCompatActivity() {
     /** 杀法部分完成后：弹出开局常识题，然后定级。 */
     private fun settleAssessment() {
         val q = OpeningQuestions.pickOne()
+        askChoice("最后一题 · 开局常识", q.question, q.options) { index ->
+            finishAssessment(q, index)
+        }
+    }
+
+    /**
+     * 题干 + 单选选项的弹窗。
+     * AlertController 里 message 与列表互斥：有 mMessage 时不会装载列表视图，
+     * setMessage + setItems 的结果就是只剩题干、没有选项，所以这里自己拼视图。
+     */
+    private fun askChoice(title: String, question: String, options: List<String>, onPick: (Int) -> Unit) {
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
-
-        // 不能 setMessage + setSingleChoiceItems：AlertController 在 mMessage 非空时不会装载列表视图，
-        // 结果就是只有题干、没有选项。这里题干和选项都放进自定义视图。
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(4), dp(24), dp(8))
         }
         content.addView(TextView(this).apply {
-            text = q.question
+            text = question
             textSize = 17f
             setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
         })
@@ -319,12 +327,12 @@ class StudyHubActivity : AppCompatActivity() {
 
         val dialog = MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
-            .setTitle("最后一题 · 开局常识")
+            .setTitle(title)
             .setView(content)
             .setCancelable(false)
             .create()
 
-        q.options.forEachIndexed { index, option ->
+        options.forEachIndexed { index, option ->
             val radio = RadioButton(this).apply {
                 id = View.generateViewId()
                 text = option
@@ -334,7 +342,7 @@ class StudyHubActivity : AppCompatActivity() {
             }
             radio.setOnClickListener {
                 dialog.dismiss()
-                finishAssessment(q, index)
+                onPick(index)
             }
             group.addView(radio)
         }
@@ -458,26 +466,20 @@ class StudyHubActivity : AppCompatActivity() {
                 return
             }
             val q = questions[i]
-            MaterialAlertDialogBuilder(this)
-                .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
-                .setTitle("开局常识 ${i + 1}/${questions.size}")
-                .setMessage(q.question)
-                .setCancelable(false)
-                .setItems(q.options.toTypedArray()) { _, which ->
-                    val ok = which == q.answerIndex
-                    if (ok) correct++
-                    MaterialAlertDialogBuilder(this)
-                        .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
-                        .setTitle(if (ok) "答对了" else "答错了：正解是 ${q.options[q.answerIndex]}")
-                        .setMessage(q.explain)
-                        .setPositiveButton("继续") { _, _ ->
-                            i++
-                            askNext()
-                        }
-                        .setCancelable(false)
-                        .show()
-                }
-                .show()
+            askChoice("开局常识 ${i + 1}/${questions.size}", q.question, q.options) { which ->
+                val ok = which == q.answerIndex
+                if (ok) correct++
+                MaterialAlertDialogBuilder(this)
+                    .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+                    .setTitle(if (ok) "答对了" else "答错了：正解是 ${q.options[q.answerIndex]}")
+                    .setMessage(q.explain)
+                    .setPositiveButton("继续") { _, _ ->
+                        i++
+                        askNext()
+                    }
+                    .setCancelable(false)
+                    .show()
+            }
         }
         askNext()
     }
