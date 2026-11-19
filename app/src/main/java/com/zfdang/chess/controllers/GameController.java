@@ -69,6 +69,13 @@ public class GameController implements EngineListener, SearchListener {
 
     public boolean isShowTrends = false;
 
+    /**
+     * 复盘模式：棋盘显示的是历史局面，禁止落子、自动走子与局面评估。
+     * 复盘只在 Activity 里切换显示的 Board，不改 game.currentBoard / history，
+     * 退出复盘后立刻回到真实对局状态。
+     */
+    public volatile boolean isReviewMode = false;
+
     private ControllerListener gui = null;
     protected volatile List<PvInfo> multiPVs = Collections.emptyList();
     /** multiPVs 属于哪一次搜索。核验时要求它和 bestmove 的 searchId 一致，避免读到上一轮的残留 PV。 */
@@ -89,6 +96,8 @@ public class GameController implements EngineListener, SearchListener {
         }
         // 关闭后不会再有任何回调，别让调用方一直等
         pendingMateVerify = null;
+        pendingReviewHint = null;
+        reviewHintBoard = null;
         mainHandler.removeCallbacksAndMessages(null);
         if (player != null) player.close();
     }
@@ -111,6 +120,25 @@ public class GameController implements EngineListener, SearchListener {
 
     /** 正在等核验结果的回调；null = 没有待处理的核验请求。 */
     private volatile MateVerifyCallback pendingMateVerify = null;
+
+    /**
+     * 复盘时"这一步该怎么走"的引擎分析回调。
+     * bestMoveChs / pvChs 是中文着法，引擎没给结果时为 null。
+     * isMate = true 时 scoreCp 是杀棋步数（正数＝轮走方杀），否则是厘兵评估（轮走方视角）。
+     */
+    public interface ReviewHintCallback {
+        void onReviewHint(String bestMoveChs, String pvChs, boolean isMate, int scoreCp);
+    }
+
+    /** 正在等复盘建议的回调；null = 没有待处理的分析请求。 */
+    private volatile ReviewHintCallback pendingReviewHint = null;
+    /** 本次复盘分析对应的局面，用于把 PV 转成中文着法。 */
+    private volatile Board reviewHintBoard = null;
+    /** 本次复盘分析的搜索 id；旧请求的 bestmove 靠它丢弃，避免把上一步的建议贴到当前步。 */
+    private volatile int reviewHintSearchId = -1;
+
+    /** 复盘建议的固定搜索时长：短到切一步就出结果，长到能看出明显失误。 */
+    private static final String REVIEW_HINT_GO_CMD = "go movetime 1200";
 
     /**
      * 解题界面的"另解核验"：当前局面（用户刚走完，轮到黑方）红方是否仍能强制成杀。
@@ -155,6 +183,7 @@ public class GameController implements EngineListener, SearchListener {
         WAITING_FOR_ENGINE_BESTMV, // 黑方寻找最佳着法
         WAITING_FOR_ENGINE_MULTIPV, // 黑方变着，等待多PV结果
         WAITING_FOR_EVAL, // 等待eval的结果
+        WAITING_FOR_REVIEW_HINT, // 复盘：等待引擎对某个历史局面的建议
         MANUAL_MODE, // 打谱模式
     }
 
@@ -188,6 +217,9 @@ public class GameController implements EngineListener, SearchListener {
 
     public synchronized void startNewGame() {
         Log.d("GameController", "New game");
+        isReviewMode = false;
+        pendingReviewHint = null;
+        reviewHintBoard = null;
         if (settings.getRed_go_first()) {
             state = ControllerState.WAITING_FOR_USER;
         } else {
@@ -200,6 +232,9 @@ public class GameController implements EngineListener, SearchListener {
 
     public synchronized void startFENGame(String fen) {
         Log.d("GameController", "New FEN game" + fen);
+        isReviewMode = false;
+        pendingReviewHint = null;
+        reviewHintBoard = null;
         Game tempGame = new Game(true);
         boolean result = tempGame.currentBoard.restoreFromFEN(fen);
         if (!result) {
@@ -256,6 +291,11 @@ public class GameController implements EngineListener, SearchListener {
 
     // this can be called by either GUI or computer
     public synchronized boolean stepBack() {
+        // 复盘不修改 history，回退请用复盘面板
+        if (isReviewMode) {
+            gui.onGameEvent(GameStatus.ILLEGAL, "复盘中，请用复盘面板切换步骤");
+            return false;
+        }
         // 只在WAINTING_FOR_USER或WAINTING_FOR_ENGINE状态下才能悔棋
         if (state != ControllerState.WAITING_FOR_USER && state != ControllerState.WAITING_FOR_ENGINE) {
             gui.onGameEvent(GameStatus.ILLEGAL, "搜索中，请稍候...");
@@ -291,9 +331,111 @@ public class GameController implements EngineListener, SearchListener {
         gui.onGameEvent(GameStatus.LOSE, "你已认输，本局判负");
     }
 
+    /**
+     * 进入/退出复盘。进入时停掉正在进行的搜索，避免引擎结果落到复盘局面上；
+     * 退出时按真实局面恢复等待状态，用户可以直接接着下棋。
+     */
+    public synchronized void setReviewMode(boolean review) {
+        isReviewMode = review;
+        pendingReviewHint = null;
+        reviewHintBoard = null;
+        if (game == null) return;
+        if (state == ControllerState.WAITING_FOR_REVIEW_HINT) {
+            // 退出复盘时若建议还在算，直接停掉；结果回来后 state 已不再匹配，会被丢弃
+            player.stopSearch();
+        }
+        if (review) {
+            if (state == ControllerState.WAITING_FOR_ENGINE_BESTMV
+                    || state == ControllerState.WAITING_FOR_ENGINE_MULTIPV
+                    || state == ControllerState.WAITING_FOR_USER_MULTIPV
+                    || state == ControllerState.WAITING_FOR_REVIEW_HINT
+                    || state == ControllerState.WAITING_FOR_EVAL) {
+                player.stopSearch();
+            }
+            game.clearStartPos();
+            game.clearSuggestedMoves();
+        }
+        state = game.currentBoard != null && !game.currentBoard.bRedGo
+                ? ControllerState.WAITING_FOR_ENGINE
+                : ControllerState.WAITING_FOR_USER;
+    }
+
+    /**
+     * 复盘：让引擎分析"第 moveIndex 手之后"的局面，给出推荐着法。
+     * 用固定的短 movetime，既不跟随难度档的浅搜，也不会像 go infinite 那样永不返回。
+     *
+     * @return false = 引擎正忙/不在复盘模式，调用方不要等回调
+     */
+    public synchronized boolean analyzeReviewPosition(int moveIndex, ReviewHintCallback cb) {
+        if (closed || game == null || player == null || cb == null) return false;
+        if (!isReviewMode) return false;
+        ArrayList<Game.HistoryRecord> history = game.history;
+        int n = history.size();
+        if (n == 0) return false;
+
+        int idx = Math.max(0, Math.min(moveIndex, n));
+        Board startBoard = history.get(0).move.board;
+        Board target = idx < n ? history.get(idx).move.board : game.currentBoard;
+        if (target == null) return false;
+
+        ArrayList<Move> prefix = new ArrayList<>();
+        for (int i = 0; i < idx; i++) {
+            prefix.add(history.get(i).move);
+        }
+
+        if (state == ControllerState.WAITING_FOR_REVIEW_HINT) {
+            // 上一步的分析还没回来，直接停掉，回调由 pendingReviewHint 覆盖，旧结果会被丢弃
+            player.stopSearch();
+        } else if (state != ControllerState.WAITING_FOR_USER && state != ControllerState.WAITING_FOR_ENGINE) {
+            return false;
+        }
+
+        pendingReviewHint = cb;
+        reviewHintBoard = new Board(target);
+        state = ControllerState.WAITING_FOR_REVIEW_HINT;
+
+        int newSearchId = searchId++;
+        reviewHintSearchId = newSearchId;
+        SearchRequest sr = SearchRequest.searchRequest(
+                newSearchId,
+                startBoard,
+                prefix,
+                new Board(target),
+                null,
+                false,
+                engineName,
+                1);
+        sr.setGoCmdOverride(REVIEW_HINT_GO_CMD);
+        player.queueSearchRequest(sr);
+        return true;
+    }
+
+    /**
+     * 复盘"从这步重下"：退回到第 moveIndex 手之后的局面，并清掉终局/认输标记。
+     * 不走 stepBack()，因为认输局面不允许悔棋，而复盘重下必须能回到认输前。
+     */
+    public synchronized boolean rewindTo(int moveIndex) {
+        if (closed || game == null) return false;
+        if (isReviewMode) setReviewMode(false);
+        int target = Math.max(0, moveIndex);
+        game.clearGameOver();
+        int guard = 0;
+        while (game.history.size() > target && guard++ < 1000) {
+            Game.HistoryRecord record = game.undoMove();
+            if (record == null) break;
+        }
+        state = game.currentBoard.bRedGo ? ControllerState.WAITING_FOR_USER
+                : ControllerState.WAITING_FOR_ENGINE;
+        gui.onGameEvent(GameStatus.MOVE,
+                game.history.isEmpty() ? "已回到开局" : "已回到第 " + target + " 手");
+        return true;
+    }
+
     // computer to play his turn
     public synchronized void computerForward() {
         if (closed) return;
+        // 复盘中棋盘是历史局面，绝不能让引擎在这个局面上落子
+        if (isReviewMode) return;
         if (game.isGameOver) {
             gui.onGameEvent(GameStatus.ILLEGAL, GAME_OVER_HINT);
             return;
@@ -381,6 +523,10 @@ public class GameController implements EngineListener, SearchListener {
 
 
     public synchronized void playerAskForHelp() {
+        if (isReviewMode) {
+            gui.onGameEvent(GameStatus.ILLEGAL, "复盘中，请等这一步的引擎建议");
+            return;
+        }
         if (state == ControllerState.WAITING_FOR_USER_MULTIPV) {
             // play only plays the black
             gui.onGameEvent(GameStatus.ILLEGAL, "正在寻求帮助，请稍候或闪电出着");
@@ -451,6 +597,11 @@ public class GameController implements EngineListener, SearchListener {
     }
 
     public void touchPosition(@NotNull Position pos) {
+        // 复盘时棋盘只是历史局面的显示，不允许摆子
+        if (isReviewMode) {
+            gui.onGameEvent(GameStatus.ILLEGAL, "复盘中，退出复盘后才能落子");
+            return;
+        }
         if (game.startPos == null) {
             // start position is empty
             if (Piece.isValid(game.currentBoard.getPieceByPosition(pos))) {
@@ -677,6 +828,14 @@ public class GameController implements EngineListener, SearchListener {
             if (gui != null) gui.runOnUIThread(() -> verify.onMateVerified(false, null));
             else verify.onMateVerified(false, null);
         }
+        // 复盘建议同样不能无限等
+        ReviewHintCallback reviewHint = pendingReviewHint;
+        pendingReviewHint = null;
+        reviewHintBoard = null;
+        if (reviewHint != null) {
+            if (gui != null) gui.runOnUIThread(() -> reviewHint.onReviewHint(null, null, false, 0));
+            else reviewHint.onReviewHint(null, null, false, 0);
+        }
         if (closed) return;
         mainHandler.post(() -> {
             if (closed) return;
@@ -766,6 +925,62 @@ public class GameController implements EngineListener, SearchListener {
             return;
         }
 
+        // 复盘建议：这次搜索是我们为某个历史局面发起的，结果只交给回调
+        if (state == ControllerState.WAITING_FOR_REVIEW_HINT) {
+            if (searchId != reviewHintSearchId) {
+                // 切换步骤时 stopSearch 产生的旧 bestmove，丢掉，别污染当前这一步
+                Log.d("GameController", "Review hint: stale result ignored, searchId="
+                        + searchId + ", expected=" + reviewHintSearchId);
+                return;
+            }
+            ReviewHintCallback hint = pendingReviewHint;
+            pendingReviewHint = null;
+            Board hintBoard = reviewHintBoard;
+            reviewHintBoard = null;
+            state = game != null && game.currentBoard != null && !game.currentBoard.bRedGo
+                    ? ControllerState.WAITING_FOR_ENGINE : ControllerState.WAITING_FOR_USER;
+            if (hint == null) return;
+
+            List<PvInfo> pvSnapshot = multiPVs;
+            PvInfo top = null;
+            if (pvSnapshot != null && !pvSnapshot.isEmpty()
+                    && pvSnapshot.get(0) != null && multiPVsSearchId == searchId) {
+                top = pvSnapshot.get(0);
+            }
+            String bestChs = null;
+            String pvChs = "";
+            boolean isMate = false;
+            int scoreCp = 0;
+            if (top != null && top.pv != null && !top.pv.isEmpty() && hintBoard != null) {
+                isMate = top.isMate();
+                scoreCp = top.getScore();
+                Board b = new Board(hintBoard);
+                int limit = Math.min(top.pv.size(), 4);
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < limit; i++) {
+                    Move m = top.pv.get(i);
+                    if (m == null) break;
+                    m.setBoard(b);
+                    String chs = m.getChsString();
+                    if (i == 0) bestChs = chs;
+                    if (i > 0) sb.append(" ");
+                    sb.append(chs);
+                    b.doMove(m);
+                }
+                pvChs = sb.toString();
+            }
+            final String fBest = bestChs;
+            final String fPv = pvChs;
+            final boolean fMate = isMate;
+            final int fScore = scoreCp;
+            if (gui != null) {
+                gui.runOnUIThread(() -> hint.onReviewHint(fBest, fPv, fMate, fScore));
+            } else {
+                hint.onReviewHint(fBest, fPv, fMate, fScore);
+            }
+            return;
+        }
+
         if (state == ControllerState.WAITING_FOR_USER_MULTIPV) {
             // 红方寻求帮助
             // 把multiPV的结果显示在界面上，让用户选择
@@ -796,6 +1011,11 @@ public class GameController implements EngineListener, SearchListener {
     @Override
     public void notifyEvalResult(int searchId, float eval) {
         if (closed) return;
+        if (isReviewMode) {
+            // 复盘期间不写回评估，也不要在历史局面上触发电脑走子
+            if (state == ControllerState.WAITING_FOR_EVAL) state = preEvalState;
+            return;
+        }
         Log.d("GameController", "Eval result: eval=" + eval);
         // 写回被评估的那个局面(而不是此刻的currentBoard)，并在UI线程上写，与movePiece串行
         Board evaluated = evalBoard;

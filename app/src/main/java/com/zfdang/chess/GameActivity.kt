@@ -24,6 +24,7 @@ import com.zfdang.chess.adapters.HistoryAndTrendAdapter
 import com.zfdang.chess.controllers.GameController
 import com.zfdang.chess.controllers.ControllerListener
 import com.zfdang.chess.databinding.ActivityGameBinding
+import com.zfdang.chess.gamelogic.Board
 import com.zfdang.chess.gamelogic.Game
 import com.zfdang.chess.gamelogic.GameStatus
 import com.zfdang.chess.openbook.BHOpenBook
@@ -63,6 +64,20 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
     private lateinit var bhBook: BHOpenBook
 
     private var isFromManual = false
+
+    // ---- 复盘模式 ----
+    /** 复盘时棋盘显示的是历史局面，只切换显示，不改 game 的 history / currentBoard。 */
+    private var isReviewing = false
+    /** reviewPositions[k] = 走完第 k 手后的局面（0 = 开局）。 */
+    private var reviewPositions: List<Board> = emptyList()
+    private var reviewMoves: List<Game.HistoryRecord> = emptyList()
+    private var reviewIndex = 0
+    private var reviewWorstIndex = -1
+    private var reviewWorstLoss = 0f
+    private var reviewHintText = ""
+    private val reviewHintHandler = Handler(Looper.getMainLooper())
+    private var reviewHintToken = 0
+    private var reviewSavedAdvancedVisible = false
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -126,11 +141,20 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             binding.choice1bt,
             binding.choice2bt,
             binding.choice3bt,
-            binding.resignbt
+            binding.resignbt,
+            binding.reviewbt
         )
         for (button in imageButtons) {
             button.setOnClickListener(this)
         }
+
+        // 复盘面板的导航与建议按钮
+        binding.reviewExit.setOnClickListener { exitReview() }
+        binding.reviewFirst.setOnClickListener { showReviewAt(0) }
+        binding.reviewPrev.setOnClickListener { showReviewAt(reviewIndex - 1) }
+        binding.reviewNext.setOnClickListener { showReviewAt(reviewIndex + 1) }
+        binding.reviewLast.setOnClickListener { showReviewAt(reviewPositions.size - 1) }
+        binding.reviewRetry.setOnClickListener { confirmReplayFromReview() }
 
         // init audio files
         soundPlayer = SoundPlayer(this, controller)
@@ -268,81 +292,230 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
     }
 
     /**
-     * 走势图点选回溯：Entry.x 表示"已走完的手数"，x=k 就是走完第 k 手后的局面。
-     * 直接回退到那里，并说明这一手的评估变化和本局最大问题手，回答"错在哪"。
+     * 走势图点选：Entry.x 表示"已走完的手数"，x=k 就是走完第 k 手后的局面。
+     * 直接进入复盘看那一手（只切换显示，不回退 history），旁边就写着解释与建议。
      */
     private fun jumpToHistoryIndex(index: Int) {
         val game = controller.game ?: return
         if (game.history.isEmpty()) return
-        if (!controller.isRedTurn && !controller.isBlackTurn) {
-            setStatusText("引擎正在思考，稍后再点走势图")
-            return
+        if (isReviewing) {
+            showReviewAt(index)
+        } else {
+            enterReview(index)
         }
-
-        // 回溯会截短 history，先把原始着法与终局评估留一份
-        val moves = ArrayList(game.history)
-        val finalScore = game.currentBoard.score
-        val target = index.coerceIn(0, moves.size)
-
-        var guard = 0
-        while (controller.game.history.size > target && guard++ < 500) {
-            if (!controller.stepBack()) break
-        }
-        setStatusText("复盘：已回到第 $target 手之后")
-
-        val builder = MaterialAlertDialogBuilder(this)
-            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
-            .setTitle("回溯到第 $target 手")
-            .setMessage(buildReviewMessage(moves, target, finalScore))
-            .setNegativeButton("只看局面", null)
-        if (controller.isRedTurn && humanPlaysRed != false) {
-            builder.setPositiveButton("让引擎给建议") { _, _ -> controller.playerAskForHelp() }
-        }
-        builder.show()
     }
 
-    private fun buildReviewMessage(
-        moves: List<Game.HistoryRecord>,
-        target: Int,
-        finalScore: Float,
-    ): String {
-        val text = StringBuilder(if (target == 0) "已回到开局。" else "已回到第 $target 手后的局面。")
-        text.append("\n")
+    // ---------------- 复盘模式 ----------------
 
-        val next = moves.getOrNull(target)
-        if (next != null) {
-            val side = if (next.isRedMove) "红方" else "黑方"
-            text.append("下一手：$side ${next.chsString}\n")
-            val before = next.move.board.score
-            val after = if (target + 1 < moves.size) moves[target + 1].move.board.score else finalScore
-            if (before.isFinite() && after.isFinite()) {
-                val delta = after - before
-                text.append("这一手评估：${fmtScore(before)} → ${fmtScore(after)}")
-                // 评估是红方视角：红方走子后掉分＝红方吃亏，黑方走子后涨分＝黑方吃亏
-                val badForMover = if (next.isRedMove) delta < -0.5f else delta > 0.5f
-                val goodForMover = if (next.isRedMove) delta > 0.5f else delta < -0.5f
-                text.append(
-                    when {
-                        badForMover -> "（$side 明显走亏）"
-                        goodForMover -> "（$side 得利）"
-                        else -> "（基本正常）"
-                    }
-                )
-                text.append("\n")
+    /** 对局结束后自动进入复盘；用户随时也可以点状态栏的「复盘」。 */
+    private fun maybeAutoReview() {
+        if (isReviewing || controller.game.history.isEmpty()) return
+        // 等这一轮事件（状态文案、战绩记录）处理完再切界面
+        binding.root.post {
+            if (!isFinishing && !isDestroyed && !isReviewing
+                && controller.game.history.isNotEmpty()) {
+                enterReview(controller.game.history.size)
             }
         }
+    }
 
-        val worst = worstMove(moves, finalScore)
-        if (worst != null) {
-            val record = moves[worst.first]
-            val side = if (record.isRedMove) "红方" else "黑方"
-            text.append(
-                "\n本局最大问题手：第 ${worst.first + 1} 手 $side ${record.chsString}，" +
-                    "$side 评估损失 ${"%.2f".format(worst.second)}\n"
-            )
+    /**
+     * 进入复盘：把每一手之后的局面做成快照，棋盘只显示快照，不动真实对局。
+     * @param startIndex 从第几手之后开始看（0 = 开局）
+     */
+    private fun enterReview(startIndex: Int) {
+        val game = controller.game ?: return
+        val moves = ArrayList(game.history)
+        if (moves.isEmpty()) {
+            setStatusText("还没有走子，暂时没有可复盘的内容")
+            return
         }
-        text.append("\n想让引擎推荐这里的走法，就点「让引擎给建议」。")
-        return text.toString()
+        // history[k].move.board = 走完第 k 手之前的局面，即"走完第 k 手后的局面"
+        val positions = ArrayList<Board>(moves.size + 1)
+        for (record in moves) positions.add(record.move.board)
+        positions.add(game.currentBoard)
+
+        reviewMoves = moves
+        reviewPositions = positions
+        val worst = worstMove(moves, game.currentBoard.score)
+        reviewWorstIndex = worst?.first ?: -1
+        reviewWorstLoss = worst?.second ?: 0f
+
+        isReviewing = true
+        controller.setReviewMode(true)
+        chessView.showTurnIndicator = false
+
+        reviewSavedAdvancedVisible = binding.advancedTools.visibility == View.VISIBLE
+        binding.reviewPanel.visibility = View.VISIBLE
+        binding.reviewTitle.text =
+            if (game.isGameOver) "复盘模式 · 对局已结束" else "复盘模式"
+        binding.reviewbt.text = "退出复盘"
+        binding.historyPanel.visibility = View.GONE
+        binding.morebt.visibility = View.GONE
+        binding.advancedTools.visibility = View.GONE
+        setStatusText("复盘模式：逐手查看解释与建议")
+
+        showReviewAt(startIndex.coerceIn(0, positions.size - 1))
+        binding.root.post { fitBoardToScreen() }
+    }
+
+    private fun exitReview() {
+        if (!isReviewing) return
+        isReviewing = false
+        reviewHintHandler.removeCallbacksAndMessages(null)
+        reviewHintToken++
+        controller.setReviewMode(false)
+        chessView.displayBoard = null
+        chessView.showTurnIndicator = true
+
+        binding.reviewPanel.visibility = View.GONE
+        binding.reviewbt.text = "复盘"
+        binding.historyPanel.visibility = View.VISIBLE
+        binding.morebt.visibility = View.VISIBLE
+        binding.advancedTools.visibility =
+            if (reviewSavedAdvancedVisible) View.VISIBLE else View.GONE
+
+        refreshStatusFromPosition()
+        updateGameHistory()
+        binding.root.post { fitBoardToScreen() }
+    }
+
+    /** 显示"走完第 index 手之后"的局面，并生成这一手的解释。 */
+    private fun showReviewAt(index: Int) {
+        if (!isReviewing || reviewPositions.isEmpty()) return
+        val k = index.coerceIn(0, reviewPositions.size - 1)
+        reviewIndex = k
+        chessView.displayBoard = reviewPositions[k]
+
+        binding.reviewStep.text = "第 $k 手后 / 共 ${reviewMoves.size} 手"
+        binding.reviewFirst.isEnabled = k > 0
+        binding.reviewPrev.isEnabled = k > 0
+        binding.reviewNext.isEnabled = k < reviewPositions.size - 1
+        binding.reviewLast.isEnabled = k < reviewPositions.size - 1
+        binding.reviewRetry.isEnabled = k < reviewMoves.size
+
+        reviewHintText = ""
+        renderReviewText()
+        requestReviewHint(k)
+    }
+
+    private fun renderReviewText() {
+        if (!isReviewing || reviewPositions.isEmpty()) return
+        val sb = StringBuilder()
+        if (reviewIndex == 0) {
+            sb.append("开局局面")
+            sb.append(if (reviewPositions[0].bRedGo) "，轮到红方走。" else "，轮到黑方走。")
+        } else {
+            val record = reviewMoves[reviewIndex - 1]
+            val side = if (record.isRedMove) "红方" else "黑方"
+            sb.append("第 ${reviewIndex} 手：$side ${record.chsString}（${record.ucciString}）\n")
+            val before = reviewPositions[reviewIndex - 1].score
+            val after = reviewPositions[reviewIndex].score
+            if (before.isFinite() && after.isFinite()) {
+                val delta = after - before
+                val loss = if (record.isRedMove) before - after else after - before
+                sb.append("评估（红方视角）：${fmtScore(before)} → ${fmtScore(after)}")
+                sb.append("（${if (delta >= 0) "+" else ""}${"%.2f".format(delta)}）")
+                sb.append("，${reviewGrade(loss)}\n")
+            } else {
+                sb.append("这一步没有评估数据。\n")
+            }
+        }
+        if (reviewWorstIndex >= 0 && reviewWorstLoss >= 0.3f) {
+            val worstRecord = reviewMoves[reviewWorstIndex]
+            val side = if (worstRecord.isRedMove) "红方" else "黑方"
+            sb.append("本局最大问题手：第 ${reviewWorstIndex + 1} 手 $side ${worstRecord.chsString}")
+            sb.append("（损失约 ${"%.2f".format(reviewWorstLoss)}）\n")
+        }
+        if (reviewHintText.isNotEmpty()) {
+            sb.append(reviewHintText)
+        } else {
+            sb.append("引擎正在分析这一步…")
+        }
+        binding.reviewText.text = sb.toString()
+    }
+
+    /** 评估损失 → 人话。loss 已按走子方换算：正数＝走子方吃亏。 */
+    private fun reviewGrade(loss: Float): String = when {
+        loss >= 1.5f -> "严重失误"
+        loss >= 0.6f -> "失误"
+        loss >= 0.25f -> "略亏"
+        loss <= -0.6f -> "好手"
+        else -> "正常"
+    }
+
+    /** 请求引擎给当前复盘局面一个建议；切换步骤时旧的请求会被丢弃。 */
+    private fun requestReviewHint(index: Int) {
+        reviewHintHandler.removeCallbacksAndMessages(null)
+        val token = ++reviewHintToken
+        reviewHintHandler.postDelayed({
+            if (!isReviewing || token != reviewHintToken || reviewIndex != index) return@postDelayed
+            val started = controller.analyzeReviewPosition(index) { best, pv, isMate, scoreCp ->
+                if (!isReviewing || token != reviewHintToken || reviewIndex != index) return@analyzeReviewPosition
+                reviewHintText = buildReviewHintText(index, best, pv, isMate, scoreCp)
+                renderReviewText()
+            }
+            if (!started) {
+                reviewHintText = "引擎正忙，切换一步会重新分析。"
+                renderReviewText()
+            }
+        }, 300)
+    }
+
+    private fun buildReviewHintText(
+        index: Int,
+        best: String?,
+        pv: String?,
+        isMate: Boolean,
+        scoreCp: Int,
+    ): String {
+        if (best.isNullOrEmpty()) return "引擎没有给出建议。"
+        val redToMove = reviewPositions[index].bRedGo
+        val evalText = if (isMate) {
+            // mate 分值：轮走方视角，正数＝轮走方 N 步成杀
+            val redMate = if (redToMove) scoreCp else -scoreCp
+            if (redMate > 0) "红方 ${kotlin.math.abs(redMate)} 步内可杀"
+            else "黑方 ${kotlin.math.abs(redMate)} 步内可杀"
+        } else {
+            // cp 分值：轮走方视角，换算成红方视角
+            val redValue = (if (redToMove) scoreCp else -scoreCp) / 100.0
+            "红方视角 ${if (redValue >= 0) "+" else ""}${"%.2f".format(redValue)}"
+        }
+        val follow = if (pv.isNullOrEmpty()) "" else "\n推荐变化：$pv"
+        return "引擎建议：$best（$evalText）$follow"
+    }
+
+    /** 从当前复盘位置重下：会删除之后的着法，先确认。 */
+    private fun confirmReplayFromReview() {
+        val k = reviewIndex
+        if (k >= reviewMoves.size) {
+            setStatusText("已经在最后一手，无法从这里重下")
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("从第 $k 手重下？")
+            .setMessage("第 ${k + 1} 手及之后的着法会被删除，对局回到第 $k 手之后。")
+            .setPositiveButton("从这里重下") { _, _ -> replayFromReview(k) }
+            .setNegativeButton("继续看复盘", null)
+            .show()
+    }
+
+    private fun replayFromReview(k: Int) {
+        exitReview()
+        if (!controller.rewindTo(k)) {
+            setStatusText("无法回到第 $k 手")
+            return
+        }
+        // 重下改写了棋局，之前记录的战绩不再对应这一局
+        recordedOutcomeForHistorySize = -1
+        updateGameHistory()
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (!isFinishing && !isDestroyed && controller.isComputerPlaying
+                && controller.isAutoPlay && !controller.game.currentBoard.bRedGo) {
+                controller.computerForward()
+            }
+        }, 400)
     }
 
     /** 找全盘评估损失最大的一手；分数是红方视角，按走子方换算成"自己掉了多少"。 */
@@ -372,6 +545,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
 
         builder.setPositiveButton("开始新局") { dialog, which ->
             // User clicked Yes button
+            exitReview()
             controller.startNewGame()
             humanPlaysRed = true // 新开人机对局：用户执红，恢复战绩记录
             updateGameHistory()
@@ -438,6 +612,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         // Set up the buttons
         builder.setPositiveButton("导入棋局", DialogInterface.OnClickListener { dialog, which ->
             val userInput = input.text.toString()
+            exitReview()
             controller.startFENGame(userInput)
             humanPlaysRed = true // 导入局面继续人机对局，用户仍执红
             // Handle the input string here
@@ -524,6 +699,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
                 controller.stopSearchNow()
             }
             binding.trendsbt -> {
+                if (isReviewing) exitReview()
                 // get image resource of trends button
                 controller.toggleShowTrends()
                 val imageResource = if(controller.isShowTrends) R.drawable.trend else R.drawable.history
@@ -543,6 +719,15 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             }
             binding.resignbt -> {
                 confirmResign()
+            }
+            binding.reviewbt -> {
+                if (isReviewing) {
+                    exitReview()
+                } else if (controller.game.history.isEmpty()) {
+                    setStatusText("还没有走子，暂时没有可复盘的内容")
+                } else {
+                    enterReview(controller.game.history.size)
+                }
             }
             binding.exitbt -> {
                 saveThenExit();
@@ -603,13 +788,19 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
                 // updateGameStatus 在 toggleTurn 之后调用，所以 currentBoard.bRedGo 就是被将死的一方。
                 // 不能再用 isRedTurn()（它实际含义是"等待用户走棋"），用户执黑或研习局面时会记反。
                 recordMateOutcome()
+                // 人机对弈结束直接进复盘，逐手解释 + 建议
+                maybeAutoReview()
             }
             GameStatus.SELECT -> {
                 message?.let { setStatusText(it) }
                 soundPlayer.select()
             }
             GameStatus.WIN -> message?.let { setStatusText(it) }
-            GameStatus.LOSE -> message?.let { setStatusText(it) }
+            GameStatus.LOSE -> {
+                message?.let { setStatusText(it) }
+                // 只有真的终局（认输）才自动复盘；"无路可走"这类异常提示不切换界面
+                if (controller.game.isGameOver) maybeAutoReview()
+            }
             GameStatus.DRAW -> {
                 message?.let { setStatusText(it) }
                 if (humanPlaysRed != null && controller.isComputerPlaying) recordGameOutcome(0.5)
@@ -704,6 +895,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
 
     // create fun to handle onbackpressed
     override fun onDestroy() {
+        reviewHintHandler.removeCallbacksAndMessages(null)
         if (::controller.isInitialized) controller.close()
         if (::soundPlayer.isInitialized) soundPlayer.release()
         super.onDestroy()

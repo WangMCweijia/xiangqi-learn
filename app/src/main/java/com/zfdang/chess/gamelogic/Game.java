@@ -146,6 +146,11 @@ public class Game implements Serializable {
         isResigned = true;
     }
 
+    /** 复盘"从这步重下"：清掉终局/认输标记，让对局重新可以走子。 */
+    public void clearGameOver() {
+        resetGameOver();
+    }
+
     public GameStatus updateGameStatus(){
         // 走完一步后 currentBoard.bRedGo 就是需要判断的一方，恢复存档时同样成立。
         // 原来依赖 currentMove（只有本次会话走过棋才有值），导致重开 App 后被将死的局面

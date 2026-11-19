@@ -97,6 +97,24 @@
                 android:tooltipText="选择第3个建议"
                 app:srcCompat="@drawable/looks_3" />
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/reviewbt"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginStart="6dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingHorizontal="10dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:textAllCaps="false"
+                android:text="复盘"
+                android:textColor="@color/ui_ink"
+                android:textSize="12sp"
+                app:backgroundTint="@color/ui_surface"
+                app:cornerRadius="10dp"
+                app:strokeColor="@color/ui_line"
+                app:strokeWidth="1dp" />
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/resignbt"
                 android:layout_width="wrap_content"
                 android:layout_height="32dp"
@@ -114,6 +132,148 @@
                 app:cornerRadius="10dp"
                 app:strokeColor="@color/ui_red"
                 app:strokeWidth="1dp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/review_panel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="vertical"
+            android:background="@drawable/ui_card"
+            android:padding="10dp"
+            android:visibility="gone">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:id="@+id/review_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="复盘模式"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/ui_ink" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/review_exit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="10dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:textAllCaps="false"
+                    android:text="退出复盘"
+                    android:textColor="@color/ui_ink"
+                    android:textSize="11sp"
+                    app:backgroundTint="@color/ui_surface"
+                    app:cornerRadius="8dp"
+                    app:strokeColor="@color/ui_line"
+                    app:strokeWidth="1dp" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/review_step"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="第 0 手 / 共 0 手"
+                android:textSize="11sp"
+                android:textColor="@color/ui_muted" />
+            <TextView
+                android:id="@+id/review_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text=""
+                android:textSize="12sp"
+                android:lineSpacingExtra="3dp"
+                android:textColor="@color/ui_ink" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/review_first"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:textAllCaps="false"
+                    android:text="开局"
+                    android:textSize="11sp"
+                    android:textColor="@color/ui_ink" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/review_prev"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:textAllCaps="false"
+                    android:text="上一步"
+                    android:textSize="11sp"
+                    android:textColor="@color/ui_ink" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/review_next"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:textAllCaps="false"
+                    android:text="下一步"
+                    android:textSize="11sp"
+                    android:textColor="@color/ui_ink" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/review_last"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:textAllCaps="false"
+                    android:text="终局"
+                    android:textSize="11sp"
+                    android:textColor="@color/ui_ink" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/review_retry"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="8dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:textAllCaps="false"
+                    android:text="从这步重下"
+                    android:textColor="@color/ui_red"
+                    android:textSize="11sp"
+                    app:backgroundTint="@color/ui_surface"
+                    app:cornerRadius="8dp"
+                    app:strokeColor="@color/ui_red"
+                    app:strokeWidth="1dp" />
+            </LinearLayout>
         </LinearLayout>
         <LinearLayout
             android:layout_width="match_parent"

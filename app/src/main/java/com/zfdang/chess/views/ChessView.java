@@ -72,6 +72,12 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
 
     public GameController controller;
 
+    /**
+     * 复盘时显示的棋盘局面；非 null 时优先于 game.currentBoard。
+     * 复盘只切换显示，不改动 game 的着法历史与当前局面，退出复盘立即回到对局状态。
+     */
+    public volatile Board displayBoard = null;
+
     public String[] thinkMood = new String[]{"😀", "🙂", "😶", "😣", "😵", "😭"};
     public int thinkIndex = 0;
     public int thinkFlag = 0;
@@ -139,7 +145,9 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
         // draw chess board
         canvas.drawBitmap(ChessBoardBitmap, srcBoardRect, destBoardRect, null);
 
-        Board board = game.currentBoard;
+        Board board = displayBoard;
+        boolean reviewing = board != null;
+        if (!reviewing) board = game.currentBoard;
 
         // draw controller state in the middle of destBoardRect
         showControllerState(canvas);
@@ -170,8 +178,8 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
             }
         }
 
-        // draw arrows for last moves
-        if(game.history.size() > 0) {
+        // 最近着法箭头属于对局终局，看历史局面时不画，避免箭头与棋盘错位
+        if(!reviewing && game.history.size() > 0) {
             DrawMoveHistory(canvas, game);
         }
 
