@@ -24,14 +24,19 @@ enum class AiTier(val label: String, val depth: Int, val maxPv: Int, val spreadC
     val useWeakPlay: Boolean get() = spreadCp > 0 && maxPv > 1
 
     companion object {
-        /** 学习等级(1-9) → AI 档位。对局胜率调档由 RecipeEngine/ProgressTracker 驱动。 */
+        /**
+         * 学习等级(1-9) → AI 档位。对局胜率调档由 RecipeEngine/ProgressTracker 驱动。
+         *
+         * 刻意比旧映射再降一档：会做五步杀（测评 5-6 级）只说明计算力，不代表实战棋力，
+         * 旧版直接上 depth 6 全强度（NORMAL），新手基本一盘都赢不了。
+         * 现在 5 级仍是 EASY，7 级才到 NORMAL；EXPERT 只能手动选，不随等级自动出现。
+         */
         fun fromStudyLevel(level: Int): AiTier = when (level) {
-            in 1..2 -> NEWBIE
-            in 3..4 -> EASY
-            in 5..6 -> NORMAL
-            7 -> MEDIUM
-            8 -> HARD
-            else -> EXPERT
+            in 1..3 -> NEWBIE
+            in 4..5 -> EASY
+            in 6..7 -> NORMAL
+            8 -> MEDIUM
+            else -> HARD
         }
 
         fun fromName(name: String?): AiTier? = entries.firstOrNull { it.name == name }

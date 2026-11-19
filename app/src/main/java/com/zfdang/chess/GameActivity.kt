@@ -27,6 +27,7 @@ import com.zfdang.chess.databinding.ActivityGameBinding
 import com.zfdang.chess.gamelogic.Board
 import com.zfdang.chess.gamelogic.Game
 import com.zfdang.chess.gamelogic.GameStatus
+import com.zfdang.chess.gamelogic.Position
 import com.zfdang.chess.openbook.BHOpenBook
 import com.zfdang.chess.views.ChessView
 
@@ -78,6 +79,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
     private val reviewHintHandler = Handler(Looper.getMainLooper())
     private var reviewHintToken = 0
     private var reviewSavedAdvancedVisible = false
+    private var reviewSavedActionVisible = true
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -155,6 +157,10 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         binding.reviewNext.setOnClickListener { showReviewAt(reviewIndex + 1) }
         binding.reviewLast.setOnClickListener { showReviewAt(reviewPositions.size - 1) }
         binding.reviewRetry.setOnClickListener { confirmReplayFromReview() }
+        // 复盘面板高度随文字变化（建议回来后会换行），面板一变就重算棋盘，避免底部留白
+        binding.reviewPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (isReviewing) binding.root.post { fitBoardToScreen() }
+        }
 
         // init audio files
         soundPlayer = SoundPlayer(this, controller)
@@ -236,6 +242,9 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         for (i in 0 until content.childCount) {
             val child = content.getChildAt(i)
             if (child === binding.chesslayout || child === binding.advancedTools) continue
+            // GONE 的 child 还保留着上次的 measuredHeight，不能算进固定高度，
+            // 否则复盘面板出现、操作行收起后，棋盘仍按旧高度留白。
+            if (child.visibility == View.GONE) continue
             val margins = child.layoutParams as ViewGroup.MarginLayoutParams
             fixedHeight += child.measuredHeight + margins.topMargin + margins.bottomMargin
         }
@@ -258,10 +267,23 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         binding.historyscroll.visibility = if (controller.isShowTrends) View.GONE else View.VISIBLE
     }
 
+    /** 当前生效的电脑难度档（首次读取后缓存，避免每次状态刷新都解析进度）。 */
+    private val aiTierLabel: String by lazy {
+        try {
+            controller.settings?.resolveAiTier()?.label ?: "手动"
+        } catch (e: Exception) {
+            "手动"
+        }
+    }
+
     // create function to set status text
     fun setStatusText(text: String) {
         binding.statustv.text = text
-        binding.opponentLabel.text = if (controller.isComputerPlaying) "你执红 · 电脑执黑" else "红黑双方 · 人工执棋"
+        binding.opponentLabel.text = if (controller.isComputerPlaying) {
+            "你执红 · 电脑执黑 · $aiTierLabel"
+        } else {
+            "红黑双方 · 人工执棋"
+        }
     }
 
     /**
@@ -346,7 +368,10 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         chessView.showTurnIndicator = false
 
         reviewSavedAdvancedVisible = binding.advancedTools.visibility == View.VISIBLE
+        reviewSavedActionVisible = binding.actionRow.visibility == View.VISIBLE
         binding.reviewPanel.visibility = View.VISIBLE
+        // 复盘时新局/悔棋/提示/走势都用不上，收起来把高度让给棋盘
+        binding.actionRow.visibility = View.GONE
         binding.reviewTitle.text =
             if (game.isGameOver) "复盘模式 · 对局已结束" else "复盘模式"
         binding.reviewbt.text = "退出复盘"
@@ -367,8 +392,14 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         controller.setReviewMode(false)
         chessView.displayBoard = null
         chessView.showTurnIndicator = true
+        chessView.reviewActualFrom = null
+        chessView.reviewActualTo = null
+        chessView.reviewBestFrom = null
+        chessView.reviewBestTo = null
 
         binding.reviewPanel.visibility = View.GONE
+        binding.actionRow.visibility =
+            if (reviewSavedActionVisible) View.VISIBLE else View.GONE
         binding.reviewbt.text = "复盘"
         binding.historyPanel.visibility = View.VISIBLE
         binding.morebt.visibility = View.VISIBLE
@@ -393,6 +424,18 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         binding.reviewNext.isEnabled = k < reviewPositions.size - 1
         binding.reviewLast.isEnabled = k < reviewPositions.size - 1
         binding.reviewRetry.isEnabled = k < reviewMoves.size
+
+        // 蓝箭头：这一手实际走的；绿箭头等引擎结果回来再补
+        if (k >= 1) {
+            val record = reviewMoves[k - 1]
+            chessView.reviewActualFrom = record.move.fromPosition
+            chessView.reviewActualTo = record.move.toPosition
+        } else {
+            chessView.reviewActualFrom = null
+            chessView.reviewActualTo = null
+        }
+        chessView.reviewBestFrom = null
+        chessView.reviewBestTo = null
 
         reviewHintText = ""
         renderReviewText()
@@ -430,7 +473,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         if (reviewHintText.isNotEmpty()) {
             sb.append(reviewHintText)
         } else {
-            sb.append("引擎正在分析这一步…")
+            sb.append("引擎正在分析这一手之前的局面…")
         }
         binding.reviewText.text = sb.toString()
     }
@@ -444,16 +487,23 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         else -> "正常"
     }
 
-    /** 请求引擎给当前复盘局面一个建议；切换步骤时旧的请求会被丢弃。 */
-    private fun requestReviewHint(index: Int) {
+    /**
+     * 请求引擎给"第 displayIndex 手之前"的局面一个建议；切换步骤时旧的请求会被丢弃。
+     * 注意分析的是走这一步之前的局面，这样推荐的才是"当时应该怎么走"，
+     * 而不是"走完之后下一步该怎么走"。
+     */
+    private fun requestReviewHint(displayIndex: Int) {
         reviewHintHandler.removeCallbacksAndMessages(null)
         val token = ++reviewHintToken
+        val analysisIndex = if (displayIndex == 0) 0 else displayIndex - 1
         reviewHintHandler.postDelayed({
-            if (!isReviewing || token != reviewHintToken || reviewIndex != index) return@postDelayed
-            val started = controller.analyzeReviewPosition(index) { best, pv, isMate, scoreCp ->
-                if (!isReviewing || token != reviewHintToken || reviewIndex != index) return@analyzeReviewPosition
-                reviewHintText = buildReviewHintText(index, best, pv, isMate, scoreCp)
+            if (!isReviewing || token != reviewHintToken || reviewIndex != displayIndex) return@postDelayed
+            val started = controller.analyzeReviewPosition(analysisIndex) { bestUcci, best, pv, isMate, scoreCp ->
+                if (!isReviewing || token != reviewHintToken || reviewIndex != displayIndex) return@analyzeReviewPosition
+                applyReviewBestArrow(displayIndex, bestUcci)
+                reviewHintText = buildReviewHintText(displayIndex, bestUcci, best, pv, isMate, scoreCp)
                 renderReviewText()
+                binding.root.post { fitBoardToScreen() }
             }
             if (!started) {
                 reviewHintText = "引擎正忙，切换一步会重新分析。"
@@ -462,27 +512,118 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         }, 300)
     }
 
+    /** 绿箭头画引擎推荐着法；和实际走法相同就不重复画，免得两条箭头叠在一起。 */
+    private fun applyReviewBestArrow(displayIndex: Int, bestUcci: String?) {
+        if (displayIndex < 1 || bestUcci == null || bestUcci.length < 4) {
+            chessView.reviewBestFrom = null
+            chessView.reviewBestTo = null
+            return
+        }
+        val actualUcci = reviewMoves[displayIndex - 1].ucciString
+        if (actualUcci == bestUcci) {
+            chessView.reviewBestFrom = null
+            chessView.reviewBestTo = null
+            return
+        }
+        chessView.reviewBestFrom = ucciToPosition(bestUcci.substring(0, 2))
+        chessView.reviewBestTo = ucciToPosition(bestUcci.substring(2, 4))
+    }
+
+    /** UCCI 坐标（a0-i9，y 从红方底线向上）→ 棋盘坐标（y=0 为黑方底线）。 */
+    private fun ucciToPosition(square: String): Position? {
+        if (square.length < 2) return null
+        val x = square[0] - 'a'
+        val ucciY = square[1] - '0'
+        if (x !in 0..8 || ucciY !in 0..9) return null
+        return Position(x, 9 - ucciY)
+    }
+
     private fun buildReviewHintText(
-        index: Int,
+        displayIndex: Int,
+        bestUcci: String?,
         best: String?,
         pv: String?,
         isMate: Boolean,
         scoreCp: Int,
     ): String {
         if (best.isNullOrEmpty()) return "引擎没有给出建议。"
-        val redToMove = reviewPositions[index].bRedGo
-        val evalText = if (isMate) {
-            // mate 分值：轮走方视角，正数＝轮走方 N 步成杀
-            val redMate = if (redToMove) scoreCp else -scoreCp
-            if (redMate > 0) "红方 ${kotlin.math.abs(redMate)} 步内可杀"
-            else "黑方 ${kotlin.math.abs(redMate)} 步内可杀"
+        // 分析的是"走这一手之前"的局面，轮走方就是当时应该走子的一方
+        val analysisIndex = if (displayIndex == 0) 0 else displayIndex - 1
+        val moverRed = reviewPositions[analysisIndex].bRedGo
+        val moverName = if (moverRed) "红方" else "黑方"
+        // scoreCp 是轮走方（= 当时走子方）视角
+        val evalMoverText = if (isMate) {
+            val mateSteps = kotlin.math.abs(scoreCp)
+            if ((moverRed && scoreCp > 0) || (!moverRed && scoreCp < 0)) {
+                "$moverName $mateSteps 步内可杀"
+            } else {
+                "对方 $mateSteps 步内可杀"
+            }
         } else {
-            // cp 分值：轮走方视角，换算成红方视角
-            val redValue = (if (redToMove) scoreCp else -scoreCp) / 100.0
-            "红方视角 ${if (redValue >= 0) "+" else ""}${"%.2f".format(redValue)}"
+            "$moverName视角 ${if (scoreCp >= 0) "+" else ""}${"%.2f".format(scoreCp / 100.0)}"
         }
-        val follow = if (pv.isNullOrEmpty()) "" else "\n推荐变化：$pv"
-        return "引擎建议：$best（$evalText）$follow"
+
+        if (displayIndex == 0) {
+            val follow = if (pv.isNullOrEmpty()) "" else "\n推荐变化：$pv"
+            return "轮到$moverName，还没有走子。\n" +
+                "推荐走法（绿箭头）：$best（$evalMoverText）$follow"
+        }
+
+        val record = reviewMoves[displayIndex - 1]
+        val before = reviewPositions[displayIndex - 1].score
+        val after = reviewPositions[displayIndex].score
+        val sb = StringBuilder()
+
+        // 1. 实际走法的问题
+        sb.append("实际走法（蓝箭头）：${record.chsString}（${record.ucciString}）\n")
+        if (before.isFinite() && after.isFinite()) {
+            val delta = after - before
+            val loss = if (record.isRedMove) before - after else after - before
+            sb.append("评估（红方视角）：${fmtScore(before)} → ${fmtScore(after)}")
+            sb.append("（${if (delta >= 0) "+" else ""}${"%.2f".format(delta)}），${reviewGrade(loss)}\n")
+            sb.append("问题：${actualProblemText(loss)}\n")
+        } else {
+            sb.append("问题：这一步缺少评估数据，只能参考下面的引擎建议。\n")
+        }
+
+        // 2. 推荐走法的优势
+        val same = bestUcci != null && bestUcci == record.ucciString
+        if (same) {
+            sb.append("推荐走法：$best，与实际走法一致 —— 这步没有问题，继续保持。")
+        } else {
+            sb.append("推荐走法（绿箭头）：$best（$evalMoverText）")
+            if (!isMate && after.isFinite()) {
+                // 推荐着法离局面的分数 - 实际走完后的分数，都是"走子方视角"
+                val actualMover = if (record.isRedMove) after else -after
+                val gain = scoreCp / 100.0 - actualMover
+                if (gain > 0.05) {
+                    sb.append("；比实际走法多 ${"%.2f".format(gain)} 兵（${advantageText(gain.toFloat())}）")
+                } else if (gain < -0.05) {
+                    sb.append("；实际走法反而略优于引擎短时首选（约 ${"%.2f".format(-gain)} 兵）")
+                } else {
+                    sb.append("；与实际走法基本等价")
+                }
+            }
+            if (!pv.isNullOrEmpty()) sb.append("\n推荐变化：$pv")
+        }
+        return sb.toString()
+    }
+
+    /** 实际走法损失 → 具体问题描述（loss 已按走子方换算，正数＝自己吃亏）。 */
+    private fun actualProblemText(loss: Float): String = when {
+        loss >= 1.5f -> "损失约 ${"%.2f".format(loss)} 兵，基本是漏看了对方的强制手段（将军、吃子或杀棋）"
+        loss >= 0.6f -> "损失约 ${"%.2f".format(loss)} 兵，选择不够稳，有更安全的走法"
+        loss >= 0.25f -> "小亏约 ${"%.2f".format(loss)} 兵，局面还能下，但不是最优"
+        loss <= -0.6f -> "这步是好手，比常规选择更好"
+        else -> "没有明显问题，属于正常走法"
+    }
+
+    /** 推荐着法相对实际着法的优势程度。 */
+    private fun advantageText(gain: Float): String = when {
+        gain >= 1.5f -> "优势明显"
+        gain >= 0.6f -> "优势较大"
+        gain >= 0.25f -> "略优"
+        else -> "差别不大"
     }
 
     /** 从当前复盘位置重下：会删除之后的着法，先确认。 */

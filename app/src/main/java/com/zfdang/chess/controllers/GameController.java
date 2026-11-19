@@ -123,11 +123,12 @@ public class GameController implements EngineListener, SearchListener {
 
     /**
      * 复盘时"这一步该怎么走"的引擎分析回调。
-     * bestMoveChs / pvChs 是中文着法，引擎没给结果时为 null。
+     * bestMoveUcci 用来在棋盘上画推荐箭头；bestMoveChs / pvChs 是中文着法。
+     * 引擎没给结果时均为 null（或空串）。
      * isMate = true 时 scoreCp 是杀棋步数（正数＝轮走方杀），否则是厘兵评估（轮走方视角）。
      */
     public interface ReviewHintCallback {
-        void onReviewHint(String bestMoveChs, String pvChs, boolean isMate, int scoreCp);
+        void onReviewHint(String bestMoveUcci, String bestMoveChs, String pvChs, boolean isMate, int scoreCp);
     }
 
     /** 正在等复盘建议的回调；null = 没有待处理的分析请求。 */
@@ -361,7 +362,8 @@ public class GameController implements EngineListener, SearchListener {
     }
 
     /**
-     * 复盘：让引擎分析"第 moveIndex 手之后"的局面，给出推荐着法。
+     * 复盘：让引擎分析"已经走了 moveIndex 手"的局面，给出该轮走方的推荐着法。
+     * 想看"第 k 手该怎么走"，传 k-1：分析的就是第 k 手之前的局面。
      * 用固定的短 movetime，既不跟随难度档的浅搜，也不会像 go infinite 那样永不返回。
      *
      * @return false = 引擎正忙/不在复盘模式，调用方不要等回调
@@ -833,8 +835,8 @@ public class GameController implements EngineListener, SearchListener {
         pendingReviewHint = null;
         reviewHintBoard = null;
         if (reviewHint != null) {
-            if (gui != null) gui.runOnUIThread(() -> reviewHint.onReviewHint(null, null, false, 0));
-            else reviewHint.onReviewHint(null, null, false, 0);
+            if (gui != null) gui.runOnUIThread(() -> reviewHint.onReviewHint(null, null, null, false, 0));
+            else reviewHint.onReviewHint(null, null, null, false, 0);
         }
         if (closed) return;
         mainHandler.post(() -> {
@@ -948,12 +950,14 @@ public class GameController implements EngineListener, SearchListener {
                 top = pvSnapshot.get(0);
             }
             String bestChs = null;
+            String bestUcci = null;
             String pvChs = "";
             boolean isMate = false;
             int scoreCp = 0;
             if (top != null && top.pv != null && !top.pv.isEmpty() && hintBoard != null) {
                 isMate = top.isMate();
                 scoreCp = top.getScore();
+                bestUcci = top.pv.get(0) == null ? null : top.pv.get(0).getUCCIString();
                 Board b = new Board(hintBoard);
                 int limit = Math.min(top.pv.size(), 4);
                 StringBuilder sb = new StringBuilder();
@@ -970,13 +974,14 @@ public class GameController implements EngineListener, SearchListener {
                 pvChs = sb.toString();
             }
             final String fBest = bestChs;
+            final String fBestUcci = bestUcci;
             final String fPv = pvChs;
             final boolean fMate = isMate;
             final int fScore = scoreCp;
             if (gui != null) {
-                gui.runOnUIThread(() -> hint.onReviewHint(fBest, fPv, fMate, fScore));
+                gui.runOnUIThread(() -> hint.onReviewHint(fBestUcci, fBest, fPv, fMate, fScore));
             } else {
-                hint.onReviewHint(fBest, fPv, fMate, fScore);
+                hint.onReviewHint(fBestUcci, fBest, fPv, fMate, fScore);
             }
             return;
         }

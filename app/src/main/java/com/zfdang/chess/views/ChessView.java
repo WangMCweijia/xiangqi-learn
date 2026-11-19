@@ -65,6 +65,8 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
     private final Rect tmpDestRect = new Rect();
     private final Paint suggestionPaint = new Paint();
     private final Paint historyPaint = new Paint();
+    private final Paint reviewActualPaint = new Paint();
+    private final Paint reviewBestPaint = new Paint();
     private final Path arrowPath = new Path();
     private final ArrowShape arrowShape = new ArrowShape();
     public int Board_width, Board_height;
@@ -77,6 +79,15 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
      * 复盘只切换显示，不改动 game 的着法历史与当前局面，退出复盘立即回到对局状态。
      */
     public volatile Board displayBoard = null;
+
+    /**
+     * 复盘箭头：实际走法（蓝）与引擎推荐走法（绿）分别画在棋盘上。
+     * 为空表示不画；退出复盘时必须由调用方清空。
+     */
+    public volatile Position reviewActualFrom = null;
+    public volatile Position reviewActualTo = null;
+    public volatile Position reviewBestFrom = null;
+    public volatile Position reviewBestTo = null;
 
     public String[] thinkMood = new String[]{"😀", "🙂", "😶", "😣", "😵", "😭"};
     public int thinkIndex = 0;
@@ -94,6 +105,15 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
         suggestionPaint.setColor(Color.GREEN);
         historyPaint.setStyle(Paint.Style.FILL);
         historyPaint.setAntiAlias(true);
+
+        reviewActualPaint.setStyle(Paint.Style.FILL);
+        reviewActualPaint.setAntiAlias(true);
+        reviewActualPaint.setColor(Color.rgb(47, 109, 181));
+        reviewActualPaint.setAlpha(210);
+        reviewBestPaint.setStyle(Paint.Style.FILL);
+        reviewBestPaint.setAntiAlias(true);
+        reviewBestPaint.setColor(Color.rgb(31, 143, 78));
+        reviewBestPaint.setAlpha(220);
     }
 
     public void initBitmaps() {
@@ -181,6 +201,18 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
         // 最近着法箭头属于对局终局，看历史局面时不画，避免箭头与棋盘错位
         if(!reviewing && game.history.size() > 0) {
             DrawMoveHistory(canvas, game);
+        }
+
+        if (reviewing) {
+            // 蓝色 = 当时实际走的，绿色 = 引擎推荐。两条都画，才知道差在哪。
+            if (reviewActualFrom != null && reviewActualTo != null) {
+                DrawArrow(canvas, getCoordByPosition(reviewActualFrom), getCoordByPosition(reviewActualTo),
+                        reviewActualPaint, null);
+            }
+            if (reviewBestFrom != null && reviewBestTo != null) {
+                DrawArrow(canvas, getCoordByPosition(reviewBestFrom), getCoordByPosition(reviewBestTo),
+                        reviewBestPaint, null);
+            }
         }
 
         // if there are suggested moves, show them on the board

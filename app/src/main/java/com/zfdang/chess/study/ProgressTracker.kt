@@ -11,11 +11,27 @@ data class ReviewItem(
     val module: StudyModule = StudyModule.MATE,
 )
 
+/**
+ * 长期错题记录：只统计"这道题历史上错了多少次"，答对也不删除。
+ *
+ * 与 [ProgressState.reviewQueue] 分工不同：
+ * - reviewQueue 决定"什么时候再练"，答对就毕业；
+ * - wrongBook 决定"哪些题最该多练"，按错误次数长期排序，两者互不影响。
+ */
+data class WrongItem(
+    val puzzleId: String,
+    val module: StudyModule = StudyModule.MATE,
+    val wrongCount: Int = 1,
+    val lastWrongDay: Long = 0,
+)
+
 data class ProgressState(
     /** 各模块最近答题结果（true=对），用于滚动窗口。 */
     val recentAnswers: Map<StudyModule, List<Boolean>> = emptyMap(),
     /** 错题队列：记住题号，复习时才能把原题重新摆出来，而不是只显示一个数字。 */
     val reviewQueue: List<ReviewItem> = emptyList(),
+    /** 长期错题账本：按错误次数排行，做对不清零。 */
+    val wrongBook: List<WrongItem> = emptyList(),
     /** 实战最近 10 盘（1.0 胜 / 0.5 和 / 0.0 负）。 */
     val recentGames: List<Double> = emptyList(),
     /** 最近一次等级调整的 epochDay 与方向。 */
@@ -61,7 +77,38 @@ object ProgressTracker {
             queue.removeAll { it.puzzleId == puzzleId }
             queue.add(ReviewItem(puzzleId, epochDay + REVIEW_INTERVALS[0], stage = 0, module = module))
         }
-        return state.copy(recentAnswers = state.recentAnswers + (module to trimmed), reviewQueue = queue)
+        val wrongBook = if (!correct && puzzleId != null) {
+            noteWrong(state.wrongBook, puzzleId, module, epochDay)
+        } else {
+            state.wrongBook
+        }
+        return state.copy(
+            recentAnswers = state.recentAnswers + (module to trimmed),
+            reviewQueue = queue,
+            wrongBook = wrongBook,
+        )
+    }
+
+    /** 在长期错题账本里累加一次错误；同一题只保留一条记录。 */
+    private fun noteWrong(
+        book: List<WrongItem>,
+        puzzleId: String,
+        module: StudyModule?,
+        epochDay: Long,
+    ): List<WrongItem> {
+        val result = book.toMutableList()
+        val idx = result.indexOfFirst { it.puzzleId == puzzleId }
+        if (idx >= 0) {
+            val old = result[idx]
+            result[idx] = old.copy(
+                wrongCount = old.wrongCount + 1,
+                lastWrongDay = epochDay,
+                module = module ?: old.module,
+            )
+        } else {
+            result.add(WrongItem(puzzleId, module ?: StudyModule.MATE, 1, epochDay))
+        }
+        return result
     }
 
     /**
@@ -72,7 +119,14 @@ object ProgressTracker {
     fun settleReview(state: ProgressState, epochDay: Long, results: List<Pair<String, Boolean>>): ProgressState {
         if (results.isEmpty()) return state
         val queue = state.reviewQueue.toMutableList()
+        var book = state.wrongBook
         for ((puzzleId, correct) in results) {
+            // 长期账本与复习队列独立：复习里再次做错也要累计，做对不清零。
+            if (!correct) {
+                val module = queue.firstOrNull { it.puzzleId == puzzleId }?.module
+                    ?: book.firstOrNull { it.puzzleId == puzzleId }?.module
+                book = noteWrong(book, puzzleId, module, epochDay)
+            }
             val idx = queue.indexOfFirst { it.puzzleId == puzzleId }
             if (idx < 0) continue
             val item = queue[idx]
@@ -83,7 +137,7 @@ object ProgressTracker {
                 queue[idx] = item.copy(dueDay = epochDay + REVIEW_INTERVALS[nextStage], stage = nextStage)
             }
         }
-        return state.copy(reviewQueue = queue)
+        return state.copy(reviewQueue = queue, wrongBook = book)
     }
 
     /** 今日到期错题数。 */
@@ -97,6 +151,21 @@ object ProgressTracker {
     /** 错题本全量条目（含未到期），按到期日排序 —— 错题本要能看到"我错了哪些题"。 */
     fun allReviewItems(state: ProgressState): List<ReviewItem> =
         state.reviewQueue.sortedBy { it.dueDay }
+
+    /**
+     * 长期易错排行：按累计错误次数从多到少；次数相同则最近错的排前面。
+     * 与"今日到期"队列完全独立，做对也不从排行榜消失。
+     */
+    fun wrongRanking(state: ProgressState): List<WrongItem> =
+        state.wrongBook.sortedWith(
+            compareByDescending<WrongItem> { it.wrongCount }
+                .thenByDescending { it.lastWrongDay }
+                .thenBy { it.puzzleId }
+        )
+
+    /** 某个模块的易错排行。 */
+    fun wrongRanking(state: ProgressState, module: StudyModule): List<WrongItem> =
+        wrongRanking(state).filter { it.module == module }
 
     fun recordGame(state: ProgressState, result: Double): ProgressState =
         state.copy(recentGames = (state.recentGames + result).takeLast(10))
