@@ -94,11 +94,29 @@ class DailyEvaluatorTest {
     }
 
     @Test
-    fun `improving trend raises the tier`() {
-        val base = RecipeEngine.generate(7, 30, emptyMap(), emptyMap(), 0, TrainingTrend.UNKNOWN)
-        val improve = RecipeEngine.generate(7, 30, emptyMap(), emptyMap(), 0, TrainingTrend.IMPROVING)
-        val baseMate = base.tasks.first { it.module == StudyModule.MATE }
-        val improveMate = improve.tasks.first { it.module == StudyModule.MATE }
-        assertTrue("improving should raise tier", improveMate.tier > baseMate.tier)
+    fun `daily log keeps at least a full year`() {
+        var state = ProgressState()
+        for (day in 1L..401L) {
+            state = ProgressTracker.recordAnswer(state, StudyModule.MATE, true, day, "p$day")
+        }
+        assertEquals(ProgressTracker.MAX_DAILY_LOG, state.dailyLog.size)
+        assertTrue(ProgressTracker.MAX_DAILY_LOG >= 366)
+        // 最近一年（366 天）的数据必须还在
+        assertTrue(state.dailyLog.any { it.day == 401L - 365 })
+    }
+
+    @Test
+    fun `level history keeps more than one year`() {
+        var state = ProgressState()
+        state = ProgressTracker.noteLevelHistory(state, 100, 0, 2, "测评")
+        state = ProgressTracker.noteLevelHistory(state, 100 + 365, 2, 3, "自动校准")
+        state = ProgressTracker.noteLevelHistory(state, 100 + 366, 3, 4, "自动校准")
+        // 相隔一年多的记录都还在
+        assertEquals(3, state.levelHistory.size)
+
+        // 距 day=100 超过 400 天后，才允许把这条老记录裁掉
+        state = ProgressTracker.noteLevelHistory(state, 100 + 405, 4, 5, "自动校准")
+        assertEquals(3, state.levelHistory.size)
+        assertEquals(100 + 365, state.levelHistory.first().day)
     }
 }

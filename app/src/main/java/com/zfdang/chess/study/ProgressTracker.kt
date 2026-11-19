@@ -61,9 +61,9 @@ data class ProgressState(
     val wrongBook: List<WrongItem> = emptyList(),
     /** 实战最近 10 盘（1.0 胜 / 0.5 和 / 0.0 负）。 */
     val recentGames: List<Double> = emptyList(),
-    /** 棋力变化时间线（按日期升序，最多保留 [MAX_LEVEL_HISTORY] 条）。 */
+    /** 棋力变化时间线（按日期升序，至少保留最近一年）。 */
     val levelHistory: List<LevelChange> = emptyList(),
-    /** 逐日练习统计（按日期升序，保留最近 [MAX_DAILY_LOG] 天）。 */
+    /** 逐日练习统计（按日期升序，至少保留最近一年）。 */
     val dailyLog: List<DailyStat> = emptyList(),
     /** 最近一次等级调整的 epochDay 与方向。 */
     val lastLevelChangeDay: Long = -1,
@@ -93,11 +93,14 @@ object ProgressTracker {
     private const val WINDOW = 20
     private val REVIEW_INTERVALS = longArrayOf(1, 3, 7)
 
-    /** 棋力时间线最多保留的条数（够看一年多的变化）。 */
-    const val MAX_LEVEL_HISTORY = 200
+    /** 棋力时间线按天保留：至少覆盖一年（含闰年余量）。 */
+    const val LEVEL_HISTORY_DAYS = 400L
 
-    /** 逐日统计保留天数。 */
-    const val MAX_DAILY_LOG = 90
+    /** 条数上限只作防护，不能小于一年内的最大可能变更数（每天最多一次）。 */
+    const val MAX_LEVEL_HISTORY = 1000
+
+    /** 逐日统计保留天数：至少一年。 */
+    const val MAX_DAILY_LOG = 400
 
     fun recordAnswer(
         state: ProgressState,
@@ -215,7 +218,10 @@ object ProgressTracker {
             },
         )
 
-    /** 追加一条棋力变化记录（等级本身由 StudyStore 保存）。 */
+    /**
+     * 追加一条棋力变化记录（等级本身由 StudyStore 保存）。
+     * 按天裁剪而不是只按条数：一年内每天都可能调级，条数上限会提前吃掉历史。
+     */
     fun noteLevelHistory(
         state: ProgressState,
         epochDay: Long,
@@ -223,10 +229,14 @@ object ProgressTracker {
         level: Int,
         source: String,
         note: String = "",
-    ): ProgressState = state.copy(
-        levelHistory = (state.levelHistory + LevelChange(epochDay, level, previous, source, note))
-            .takeLast(MAX_LEVEL_HISTORY),
-    )
+    ): ProgressState {
+        val cutoff = epochDay - LEVEL_HISTORY_DAYS
+        return state.copy(
+            levelHistory = (state.levelHistory + LevelChange(epochDay, level, previous, source, note))
+                .filter { it.day >= cutoff }
+                .takeLast(MAX_LEVEL_HISTORY),
+        )
+    }
 
     /** 按日期更新（或新建）当日统计，并清理过旧数据。 */
     private fun updateDaily(
