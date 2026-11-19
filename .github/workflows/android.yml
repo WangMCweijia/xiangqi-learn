@@ -126,8 +126,9 @@ jobs:
           cp app/build/outputs/apk/armv8-/release/chessfish-armv8.zip release-staging/
           cp app/build/outputs/apk/armv8-dotprod-/release/chessfish-armv8-dotprod.zip release-staging/
 
-      - name: Upload APK artifacts on push
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+      - name: Upload release APK artifacts
+        # PR 也上传：配置了签名 Secrets 后，评审阶段就能直接下载已签名的 release 包验证。
+        if: github.event_name != 'pull_request_target'
         uses: actions/upload-artifact@v4
         with:
           name: chessfish-apks-${{ github.run_number }}
