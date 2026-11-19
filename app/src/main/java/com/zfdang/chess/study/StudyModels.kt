@@ -31,6 +31,21 @@ data class StudyTask(
     val reason: String = "",
 )
 
+/** 每日练习评估出的棋力走向。 */
+enum class TrainingTrend {
+    /** 有进步。 */
+    IMPROVING,
+
+    /** 基本持平。 */
+    STEADY,
+
+    /** 有退步。 */
+    DECLINING,
+
+    /** 数据不足，还不能判断。 */
+    UNKNOWN,
+}
+
 /** 每日学习配方。 */
 data class DailyRecipe(
     val tasks: List<StudyTask>,
@@ -38,6 +53,8 @@ data class DailyRecipe(
     val level: Int,
     /** 面向用户的一句话说明。 */
     val summary: String = "",
+    /** 生成配方时依据的每日评估结论（配方内容已按它调整）。 */
+    val trend: TrainingTrend = TrainingTrend.UNKNOWN,
 )
 
 /** 杀法难度档（tier 1..5 → 连杀步数 1..5+）。 */

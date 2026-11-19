@@ -171,8 +171,8 @@ class ProgressTrackerTest {
     @Test
     fun `win rate over last 10 games`() {
         var state = ProgressState()
-        repeat(8) { state = ProgressTracker.recordGame(state, 1.0) }
-        repeat(4) { state = ProgressTracker.recordGame(state, 0.0) }
+        repeat(8) { state = ProgressTracker.recordGame(state, 1.0, 100) }
+        repeat(4) { state = ProgressTracker.recordGame(state, 0.0, 100) }
         assertEquals(0.6, state.winRateLast10()!!, 1e-9)
     }
 

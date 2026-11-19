@@ -157,10 +157,9 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         binding.reviewNext.setOnClickListener { showReviewAt(reviewIndex + 1) }
         binding.reviewLast.setOnClickListener { showReviewAt(reviewPositions.size - 1) }
         binding.reviewRetry.setOnClickListener { confirmReplayFromReview() }
-        // 复盘面板高度随文字变化（建议回来后会换行），面板一变就重算棋盘，避免底部留白
-        binding.reviewPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            if (isReviewing) binding.root.post { fitBoardToScreen() }
-        }
+        // 建议文本放在固定高度的滚动区里：文字换行不再改变面板高度，
+        // 也就不会触发棋盘重新测量 —— 原来每点一步都会闪一下就是这个原因。
+        binding.reviewText.movementMethod = android.text.method.ScrollingMovementMethod()
 
         // init audio files
         soundPlayer = SoundPlayer(this, controller)
@@ -476,6 +475,8 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             sb.append("引擎正在分析这一手之前的局面…")
         }
         binding.reviewText.text = sb.toString()
+        // 固定高度滚动区：切到另一手时回到顶部，否则会停在上一手的滚动位置。
+        binding.reviewText.scrollTo(0, 0)
     }
 
     /** 评估损失 → 人话。loss 已按走子方换算：正数＝走子方吃亏。 */
@@ -503,7 +504,8 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
                 applyReviewBestArrow(displayIndex, bestUcci)
                 reviewHintText = buildReviewHintText(displayIndex, bestUcci, best, pv, isMate, scoreCp)
                 renderReviewText()
-                binding.root.post { fitBoardToScreen() }
+                // 不要在这里重算棋盘：文字区高度固定，棋盘无需跟着建议文本变化，
+                // 每次分析完都重排 SurfaceView 会表现为棋盘闪烁。
             }
             if (!started) {
                 reviewHintText = "引擎正忙，切换一步会重新分析。"
@@ -987,14 +989,11 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         recordedOutcomeForHistorySize = key
         try {
             val store = com.zfdang.chess.study.StudyStore(this)
-            val state = com.zfdang.chess.study.ProgressTracker.recordGame(store.loadProgress(), result)
+            val today = java.time.LocalDate.now().toEpochDay()
+            val state = com.zfdang.chess.study.ProgressTracker.recordGame(store.loadProgress(), result, today)
             store.saveProgress(state)
             // 结算回写：一局实战计入当日配方的"实战"盘数。
-            store.addRecipeDone(
-                java.time.LocalDate.now().toEpochDay(),
-                com.zfdang.chess.study.StudyModule.PLAY,
-                1,
-            )
+            store.addRecipeDone(today, com.zfdang.chess.study.StudyModule.PLAY, 1)
             Log.d("PlayActivity", "recorded game outcome=$result, total=${state.recentGames.size}")
         } catch (e: Exception) {
             Log.w("PlayActivity", "record game outcome failed", e)
