@@ -7,6 +7,8 @@ data class ReviewItem(
     val puzzleId: String,
     val dueDay: Long,
     val stage: Int = 0,
+    /** 属于哪个模块：错题本要能按「杀法 / 少子力 / 多子力 / 开局」分组重做。 */
+    val module: StudyModule = StudyModule.MATE,
 )
 
 data class ProgressState(
@@ -57,7 +59,7 @@ object ProgressTracker {
         if (!correct && puzzleId != null) {
             // 同一题再次做错：重置到第一阶段，避免队列里堆叠同一题号。
             queue.removeAll { it.puzzleId == puzzleId }
-            queue.add(ReviewItem(puzzleId, epochDay + REVIEW_INTERVALS[0], stage = 0))
+            queue.add(ReviewItem(puzzleId, epochDay + REVIEW_INTERVALS[0], stage = 0, module = module))
         }
         return state.copy(recentAnswers = state.recentAnswers + (module to trimmed), reviewQueue = queue)
     }
@@ -91,6 +93,10 @@ object ProgressTracker {
     /** 今日到期错题（按到期日排序），用于"错题重做"取题。 */
     fun dueReviewItems(state: ProgressState, epochDay: Long): List<ReviewItem> =
         state.reviewQueue.filter { it.dueDay <= epochDay }.sortedBy { it.dueDay }
+
+    /** 错题本全量条目（含未到期），按到期日排序 —— 错题本要能看到"我错了哪些题"。 */
+    fun allReviewItems(state: ProgressState): List<ReviewItem> =
+        state.reviewQueue.sortedBy { it.dueDay }
 
     fun recordGame(state: ProgressState, result: Double): ProgressState =
         state.copy(recentGames = (state.recentGames + result).takeLast(10))

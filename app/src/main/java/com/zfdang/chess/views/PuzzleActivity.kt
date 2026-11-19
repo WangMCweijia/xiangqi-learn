@@ -465,8 +465,11 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         if (StudySession.mode != StudySession.Mode.PRACTICE) return
         val store = StudyStore(this)
         val today = LocalDate.now().toEpochDay()
+        // 错题重做会话不在这里动队列：结算统一走 settleReview，
+        // 否则同一道题会被 recordAnswer 加一次、又被 settleReview 推一次间隔（1 天直接跳到 3 天）。
+        val puzzleId = if (StudySession.isReviewSession) null else puzzle.id
         // 带上题号：错题本要能记住"哪一道"，而不是只记一个数字。
-        val state = ProgressTracker.recordAnswer(store.loadProgress(), StudySession.module, correct, today, puzzle.id)
+        val state = ProgressTracker.recordAnswer(store.loadProgress(), StudySession.module, correct, today, puzzleId)
         store.saveProgress(state)
     }
 
@@ -580,12 +583,15 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
      */
     private fun settleDueReviews() {
         if (StudySession.mode != StudySession.Mode.PRACTICE) return
+        // 只有"错题重做"会话才结算错题队列；普通训练靠 recordAnswer 收录新错题。
+        if (!StudySession.isReviewSession) return
         if (StudySession.results.isEmpty()) return
         try {
             val store = StudyStore(this)
             val today = LocalDate.now().toEpochDay()
             var state = store.loadProgress()
-            if (ProgressTracker.dueReviews(state, today) <= 0) return
+            // 错题本允许"没到期也重做"，所以这里不再用 dueReviews 卡住；
+            // settleReview 只结算本次真正做过的题号，队列里其余条目不动。
             // puzzles 与 results 按完成顺序一一对应：第 n 个结果就是第 n 道题。
             val perPuzzle = StudySession.puzzles.zip(StudySession.results).map { (p, ok) -> p.id to ok }
             state = ProgressTracker.settleReview(state, today, perPuzzle)

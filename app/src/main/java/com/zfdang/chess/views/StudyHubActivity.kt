@@ -48,7 +48,7 @@ class StudyHubActivity : AppCompatActivity() {
         findViewById<Button>(R.id.hub_assess).setOnClickListener { startAssessment() }
         findViewById<Button>(R.id.hub_self_claim).setOnClickListener { showSelfClaimDialog() }
         findViewById<Button>(R.id.hub_mate).setOnClickListener { startMatePractice() }
-        findViewById<Button>(R.id.hub_review).setOnClickListener { startReviewPractice() }
+        findViewById<Button>(R.id.hub_review).setOnClickListener { showErrorBook() }
         findViewById<Button>(R.id.hub_midgame).setOnClickListener {
             startCategoryPractice(StudyModule.MIDDLEGAME, PuzzleCategory.MIDDLEGAME, 8)
         }
@@ -189,11 +189,20 @@ class StudyHubActivity : AppCompatActivity() {
             tierLine,
         ).joinToString("\n")
 
-        // 错题重做入口：只在有到期错题时出现，显示的是真实题号队列里的数量。
+        // 错题本：常驻入口。原来只有"今天到期"才显示按钮，当天刚做错的题要等明天，
+        // 结果用户找不到任何错题入口。现在只要有错题就能看到，点进去按模块立即重做。
+        val reviewItems = ProgressTracker.allReviewItems(state)
         val dueCount = ProgressTracker.dueReviews(state, today)
         findViewById<Button>(R.id.hub_review).apply {
-            visibility = if (dueCount > 0) android.view.View.VISIBLE else android.view.View.GONE
-            text = "错题重做　 →\n今日到期 $dueCount 道，按 1/3/7 天间隔复习"
+            visibility = View.VISIBLE
+            text = if (reviewItems.isEmpty()) {
+                "错题本　 →\n暂无错题，做错的题会自动收进来"
+            } else {
+                val breakdown = reviewItems.groupBy { it.module }
+                    .map { (m, list) -> "${RecipeEngine.label(m)} ${list.size}" }
+                    .joinToString("　")
+                "错题本　 →\n共 ${reviewItems.size} 道（今日到期 $dueCount）：$breakdown"
+            }
         }
 
         // 题库可用性提示。
@@ -269,28 +278,86 @@ class StudyHubActivity : AppCompatActivity() {
     }
 
     /**
-     * 错题重做：按记录的题号把到期错题原样取出来重练。
-     * 一题做对就从队列毕业，做错则推进到下一段间隔（详见 ProgressTracker.settleReview）。
+     * 错题本：列出所有做错过的题（含还没到复习日的），按模块分组，可立即重做。
+     * 内容全部来自 ProgressState.reviewQueue 里记的题号，不是估算出来的数字。
      */
-    private fun startReviewPractice() {
+    private fun showErrorBook() {
+        val state = store.loadProgress()
+        val today = LocalDate.now().toEpochDay()
+        val items = ProgressTracker.allReviewItems(state)
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("错题本")
+            .setNegativeButton("关闭", null)
+            .create()
+
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), dp(8))
+        }
+
+        if (items.isEmpty()) {
+            content.addView(TextView(this).apply {
+                text = "还没有错题。做错的题会自动收进来，第二天进入复习。"
+                textSize = 15f
+                setTextColor(ContextCompat.getColor(context, R.color.ui_muted))
+                setPadding(0, dp(8), 0, dp(8))
+            })
+        } else {
+            val dueCount = items.count { it.dueDay <= today }
+            content.addView(TextView(this).apply {
+                text = "共 ${items.size} 道，今日到期 $dueCount 道。\n" +
+                    "做错即收录（测评、训练都算）。点下面的模块就能马上重做，不必等到期。"
+                textSize = 15f
+                setTextColor(ContextCompat.getColor(context, R.color.ui_muted))
+                setPadding(0, dp(4), 0, dp(8))
+            })
+            items.groupBy { it.module }.forEach { (module, list) ->
+                val due = list.count { it.dueDay <= today }
+                content.addView(Button(this).apply {
+                    isAllCaps = false
+                    text = "${RecipeEngine.label(module)}　${list.size} 道（今日到期 $due）"
+                    setOnClickListener {
+                        dialog.dismiss()
+                        startModuleRedo(module)
+                    }
+                })
+            }
+        }
+
+        dialog.setView(content)
+        dialog.show()
+    }
+
+    /** 错题本里按模块重做：棋盘题进解题界面，开局常识回到选择题。 */
+    private fun startModuleRedo(module: StudyModule) {
+        val items = ProgressTracker.allReviewItems(store.loadProgress()).filter { it.module == module }
+        if (items.isEmpty()) return
+
+        if (module == StudyModule.OPENING) {
+            val questions = items.mapNotNull { OpeningQuestions.byIdShuffled(it.puzzleId) }
+            if (questions.isEmpty()) {
+                toast("这些错题已不在题库中，已跳过。")
+                return
+            }
+            runOpeningQuiz(questions, redo = true)
+            return
+        }
+
         if (!PuzzleBank.isAvailable(this)) {
             toast("题库尚未生成，请稍后再试。")
             return
         }
-        val today = LocalDate.now().toEpochDay()
-        val due = ProgressTracker.dueReviewItems(store.loadProgress(), today)
-        if (due.isEmpty()) {
-            toast("今天没有到期错题。")
-            render()
-            return
-        }
         val byId = PuzzleBank.load(this).associateBy { it.id }
-        val puzzles = due.take(20).mapNotNull { byId[it.puzzleId] }
+        val puzzles = items.take(20).mapNotNull { byId[it.puzzleId] }
         if (puzzles.isEmpty()) {
-            toast("到期的错题已不在题库中，已跳过。")
+            toast("到期错题已不在题库中，已跳过。")
             return
         }
-        StudySession.start(puzzles, StudySession.Mode.PRACTICE, StudyModule.MATE)
+        StudySession.start(puzzles, StudySession.Mode.PRACTICE, module, fromReview = true)
         startActivity(Intent(this, PuzzleActivity::class.java))
     }
 
@@ -354,11 +421,15 @@ class StudyHubActivity : AppCompatActivity() {
         val level = StudySession.assessmentLevel(openingCorrect, 1)
         store.saveLevel(level)
         // 首测成绩直接作为初始滚动窗口，供配方引擎参考。
+        val today = LocalDate.now().toEpochDay()
         var state = store.loadProgress()
-        StudySession.results.forEach { r ->
-            state = ProgressTracker.recordAnswer(state, StudyModule.MATE, r, LocalDate.now().toEpochDay())
-        }
-        state = ProgressTracker.recordAnswer(state, StudyModule.OPENING, openingCorrect == 1, LocalDate.now().toEpochDay())
+        // 带上题号：测评里做错的杀法题也要进错题本，否则这些题永远不再出现。
+        StudySession.puzzles.take(StudySession.results.size)
+            .zip(StudySession.results) { puzzle, ok -> puzzle.id to ok }
+            .forEach { (id, ok) ->
+                state = ProgressTracker.recordAnswer(state, StudyModule.MATE, ok, today, id)
+            }
+        state = ProgressTracker.recordAnswer(state, StudyModule.OPENING, openingCorrect == 1, today, q.id)
         store.saveProgress(state)
         MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
@@ -439,36 +510,63 @@ class StudyHubActivity : AppCompatActivity() {
             toast("开局题库为空。")
             return
         }
-        var correct = 0
+        runOpeningQuiz(questions, redo = false)
+    }
+
+    /**
+     * 逐题作答，每题单独记结果与题号 —— 只有这样才能知道"第几题错了"，
+     * 错题本才能把这一道原题重新拿出来。原来整组只记一个布尔，错题直接丢失。
+     *
+     * @param redo true = 错题本重做，按 settleReview 消账（做对毕业，做错推到下一段间隔）
+     */
+    private fun runOpeningQuiz(questions: List<OpeningQuestion>, redo: Boolean) {
+        val answers = mutableListOf<Pair<String, Boolean>>()
         var i = 0
+
+        fun finish() {
+            val today = LocalDate.now().toEpochDay()
+            var state = store.loadProgress()
+            if (redo) {
+                state = ProgressTracker.settleReview(state, today, answers)
+            } else {
+                for ((id, ok) in answers) {
+                    state = ProgressTracker.recordAnswer(state, StudyModule.OPENING, ok, today, id)
+                }
+                // 结算回写：本组开局题计入当日配方完成度。
+                store.addRecipeDone(today, StudyModule.OPENING, questions.size)
+            }
+            store.saveProgress(state)
+
+            val correct = answers.count { it.second }
+            MaterialAlertDialogBuilder(this)
+                .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+                .setTitle(if (redo) "错题重做完成" else "开局常识完成")
+                .setMessage(
+                    "答对 $correct/${questions.size}\n" +
+                        when {
+                            correct == questions.size -> "全部答对。"
+                            redo -> "做错的题留在错题本里，过 1/3/7 天再考。"
+                            else -> "答错的题已收进错题本，可在学习中心「错题本」里重做。"
+                        }
+                )
+                .setPositiveButton("好") { _, _ -> render() }
+                .setCancelable(false)
+                .show()
+        }
+
         fun askNext() {
             if (i >= questions.size) {
-                val state = ProgressTracker.recordAnswer(
-                    store.loadProgress(), StudyModule.OPENING, correct >= questions.size - 1, LocalDate.now().toEpochDay(),
-                )
-                store.saveProgress(state)
-                // 结算回写：本组开局题计入当日配方完成度。
-                store.addRecipeDone(LocalDate.now().toEpochDay(), StudyModule.OPENING, questions.size)
-                MaterialAlertDialogBuilder(this)
-                    .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
-                    .setTitle("开局常识完成")
-                    .setMessage(
-                        "答对 $correct/${questions.size}\n" +
-                            if (correct == questions.size) {
-                                "布局原则掌握得不错。"
-                            } else {
-                                "错的那几题解析里已经写清原因，明天配方还会再考。"
-                            }
-                    )
-                    .setPositiveButton("好") { _, _ -> render() }
-                    .setCancelable(false)
-                    .show()
+                finish()
                 return
             }
             val q = questions[i]
-            askChoice("开局常识 ${i + 1}/${questions.size}", q.question, q.options) { which ->
+            askChoice(
+                if (redo) "错题重做 ${i + 1}/${questions.size}" else "开局常识 ${i + 1}/${questions.size}",
+                q.question,
+                q.options,
+            ) { which ->
                 val ok = which == q.answerIndex
-                if (ok) correct++
+                answers.add(q.id to ok)
                 MaterialAlertDialogBuilder(this)
                     .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
                     .setTitle(if (ok) "答对了" else "答错了：正解是 ${q.options[q.answerIndex]}")

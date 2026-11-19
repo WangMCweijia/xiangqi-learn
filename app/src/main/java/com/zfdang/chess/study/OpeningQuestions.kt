@@ -10,6 +10,8 @@ data class OpeningQuestion(
     val answerIndex: Int,
     /** 答案解析。 */
     val explain: String,
+    /** 稳定题号：错题本靠它把错过的原题找回来重做。 */
+    val id: String = "",
 )
 
 /**
@@ -20,7 +22,7 @@ data class OpeningQuestion(
  */
 object OpeningQuestions {
 
-    private val BANK = listOf(
+    private val BANK_RAW = listOf(
         OpeningQuestion(
             "红方中炮开局的第一步，最常见走法是？",
             listOf("炮二平五", "相三进五", "车九进一", "马二进三"),
@@ -82,6 +84,17 @@ object OpeningQuestions {
             "反宫马＝马8进7、炮8平6（士角炮）、马2进3，双马守中卒、士角炮控制要点。",
         ),
     )
+
+    /** 带上稳定题号后的题库：题号只跟题目内容走，选项打乱不影响错题本找回原题。 */
+    private val BANK: List<OpeningQuestion> =
+        BANK_RAW.mapIndexed { index, q -> q.copy(id = "opening-%02d".format(index + 1)) }
+
+    /** 按题号取题（错题本重做用）。 */
+    fun byId(id: String): OpeningQuestion? = BANK.firstOrNull { it.id == id }
+
+    /** 按题号取题并打乱选项 —— 重做时正确答案不能永远停在第 1 项。 */
+    fun byIdShuffled(id: String, rng: Random = Random): OpeningQuestion? =
+        BANK.firstOrNull { it.id == id }?.let { shuffleOptions(it, rng) }
 
     /** 随机抽 1 题（测评用）。选项同样打乱，否则闭眼选第一项就必对。 */
     fun pickOne(rng: Random = Random): OpeningQuestion = shuffleOptions(BANK[rng.nextInt(BANK.size)], rng)

@@ -262,6 +262,11 @@ public class GameController implements EngineListener, SearchListener {
             return false;
         }
         if (game.history.size() > 0) {
+            // 认输已经记了负局，不能靠悔棋把结果"退回去"
+            if (game.isResigned) {
+                gui.onGameEvent(GameStatus.ILLEGAL, "本局已认输，请开新局");
+                return false;
+            }
             Game.HistoryRecord record = game.undoMove();
             setSatate(record.isRedMove);
             gui.onGameEvent(GameStatus.MOVE, game.getLastMoveDesc());
@@ -270,6 +275,20 @@ public class GameController implements EngineListener, SearchListener {
             gui.onGameEvent(GameStatus.ILLEGAL, "无棋可悔");
             return false;
         }
+    }
+
+    /** 认输：立即结束对局并停止引擎搜索。 */
+    public synchronized void resignGame() {
+        if (game == null) return;
+        if (game.isGameOver) {
+            gui.onGameEvent(GameStatus.ILLEGAL, GAME_OVER_HINT);
+            return;
+        }
+        player.stopSearch();
+        game.clearStartPos();
+        game.endPos = null;
+        game.resign();
+        gui.onGameEvent(GameStatus.LOSE, "你已认输，本局判负");
     }
 
     // computer to play his turn

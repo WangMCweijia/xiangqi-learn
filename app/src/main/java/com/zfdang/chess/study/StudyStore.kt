@@ -136,6 +136,7 @@ object ProgressJson {
             entry.put("id", item.puzzleId)
             entry.put("due", item.dueDay)
             entry.put("stage", item.stage)
+            entry.put("module", item.module.name)
             queue.put(entry)
         }
         obj.put("review", queue)
@@ -163,11 +164,18 @@ object ProgressJson {
                 val entry = queueArr.optJSONObject(i) ?: continue
                 val id = entry.optString("id", "")
                 if (id.isEmpty()) continue
+                // 旧版本没有 module 字段：按杀法处理（历史错题几乎都来自杀法训练）
+                val module = try {
+                    StudyModule.valueOf(entry.optString("module", StudyModule.MATE.name))
+                } catch (e: IllegalArgumentException) {
+                    StudyModule.MATE
+                }
                 queue.add(
                     ReviewItem(
                         puzzleId = id,
                         dueDay = entry.optLong("due", 0),
                         stage = entry.optInt("stage", 0),
+                        module = module,
                     )
                 )
             }

@@ -17,10 +17,14 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.app.AppCompatActivity
 import com.github.mikephil.charting.components.Description
+import com.github.mikephil.charting.data.Entry
+import com.github.mikephil.charting.highlight.Highlight
+import com.github.mikephil.charting.listener.OnChartValueSelectedListener
 import com.zfdang.chess.adapters.HistoryAndTrendAdapter
 import com.zfdang.chess.controllers.GameController
 import com.zfdang.chess.controllers.ControllerListener
 import com.zfdang.chess.databinding.ActivityGameBinding
+import com.zfdang.chess.gamelogic.Game
 import com.zfdang.chess.gamelogic.GameStatus
 import com.zfdang.chess.openbook.BHOpenBook
 import com.zfdang.chess.views.ChessView
@@ -121,7 +125,8 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             binding.exitbt,
             binding.choice1bt,
             binding.choice2bt,
-            binding.choice3bt
+            binding.choice3bt,
+            binding.resignbt
         )
         for (button in imageButtons) {
             button.setOnClickListener(this)
@@ -163,11 +168,17 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         }
 
         // init status text
-        if(controller.isRedTurn){
-            setStatusText("等待红方走棋")
-        } else if(controller.isBlackTurn) {
-            setStatusText("等待黑方走棋")
-        }
+        refreshStatusFromPosition()
+
+        // 走势图点选 → 棋盘回溯到那一手
+        chart.setOnChartValueSelectedListener(object : OnChartValueSelectedListener {
+            override fun onValueSelected(e: Entry?, h: Highlight?) {
+                val index = e?.x?.toInt() ?: return
+                jumpToHistoryIndex(index)
+            }
+
+            override fun onNothingSelected() {}
+        })
 
         // receive parameters from intent
         val fenString = intent.getStringExtra("FENString")
@@ -177,6 +188,8 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             humanPlaysRed = null // 研习局面：用户可能执任一方，不计入个人战绩
             controller.toggleComputerAutoPlay()
             binding.autoplaybt.setImageResource(R.drawable.pause_circle)
+            // 导入的局面本身可能就已经是杀棋，状态文案要按局面来
+            refreshStatusFromPosition()
         }
     }
 
@@ -226,6 +239,130 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         binding.statustv.text = text
         binding.opponentLabel.text = if (controller.isComputerPlaying) "你执红 · 电脑执黑" else "红黑双方 · 人工执棋"
     }
+
+    /**
+     * 恢复或初始化时按真实局面显示状态。
+     * 原来无条件写"等待红方走棋"：被将死的存档重开后仍然这么写，用户以为还能走，
+     * 实际点哪里都被"对局已结束"拒绝，看起来就像棋局永远不结束。
+     */
+    private fun refreshStatusFromPosition() {
+        val game = controller.game ?: return
+        game.evaluatePositionStatus()
+        if (game.isGameOver) {
+            setStatusText(gameOverText(game))
+        } else {
+            setStatusText(if (game.currentBoard.bRedGo) "等待红方走棋" else "等待黑方走棋")
+        }
+    }
+
+    private fun gameOverText(game: Game): String {
+        if (game.isResigned) return "对局结束：你已认输，本局判负"
+        val redToMove = game.currentBoard.bRedGo
+        val loser = if (redToMove) "红方" else "黑方"
+        val winner = if (redToMove) "黑方" else "红方"
+        return when {
+            game.isStalemate -> "对局结束：$loser 无子可走（困毙），$winner 胜"
+            game.isCheckMate -> "对局结束：$loser 被将死，$winner 胜"
+            else -> "对局结束"
+        }
+    }
+
+    /**
+     * 走势图点选回溯：Entry.x 表示"已走完的手数"，x=k 就是走完第 k 手后的局面。
+     * 直接回退到那里，并说明这一手的评估变化和本局最大问题手，回答"错在哪"。
+     */
+    private fun jumpToHistoryIndex(index: Int) {
+        val game = controller.game ?: return
+        if (game.history.isEmpty()) return
+        if (!controller.isRedTurn && !controller.isBlackTurn) {
+            setStatusText("引擎正在思考，稍后再点走势图")
+            return
+        }
+
+        // 回溯会截短 history，先把原始着法与终局评估留一份
+        val moves = ArrayList(game.history)
+        val finalScore = game.currentBoard.score
+        val target = index.coerceIn(0, moves.size)
+
+        var guard = 0
+        while (controller.game.history.size > target && guard++ < 500) {
+            if (!controller.stepBack()) break
+        }
+        setStatusText("复盘：已回到第 $target 手之后")
+
+        val builder = MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("回溯到第 $target 手")
+            .setMessage(buildReviewMessage(moves, target, finalScore))
+            .setNegativeButton("只看局面", null)
+        if (controller.isRedTurn && humanPlaysRed != false) {
+            builder.setPositiveButton("让引擎给建议") { _, _ -> controller.playerAskForHelp() }
+        }
+        builder.show()
+    }
+
+    private fun buildReviewMessage(
+        moves: List<Game.HistoryRecord>,
+        target: Int,
+        finalScore: Float,
+    ): String {
+        val text = StringBuilder(if (target == 0) "已回到开局。" else "已回到第 $target 手后的局面。")
+        text.append("\n")
+
+        val next = moves.getOrNull(target)
+        if (next != null) {
+            val side = if (next.isRedMove) "红方" else "黑方"
+            text.append("下一手：$side ${next.chsString}\n")
+            val before = next.move.board.score
+            val after = if (target + 1 < moves.size) moves[target + 1].move.board.score else finalScore
+            if (before.isFinite() && after.isFinite()) {
+                val delta = after - before
+                text.append("这一手评估：${fmtScore(before)} → ${fmtScore(after)}")
+                // 评估是红方视角：红方走子后掉分＝红方吃亏，黑方走子后涨分＝黑方吃亏
+                val badForMover = if (next.isRedMove) delta < -0.5f else delta > 0.5f
+                val goodForMover = if (next.isRedMove) delta > 0.5f else delta < -0.5f
+                text.append(
+                    when {
+                        badForMover -> "（$side 明显走亏）"
+                        goodForMover -> "（$side 得利）"
+                        else -> "（基本正常）"
+                    }
+                )
+                text.append("\n")
+            }
+        }
+
+        val worst = worstMove(moves, finalScore)
+        if (worst != null) {
+            val record = moves[worst.first]
+            val side = if (record.isRedMove) "红方" else "黑方"
+            text.append(
+                "\n本局最大问题手：第 ${worst.first + 1} 手 $side ${record.chsString}，" +
+                    "$side 评估损失 ${"%.2f".format(worst.second)}\n"
+            )
+        }
+        text.append("\n想让引擎推荐这里的走法，就点「让引擎给建议」。")
+        return text.toString()
+    }
+
+    /** 找全盘评估损失最大的一手；分数是红方视角，按走子方换算成"自己掉了多少"。 */
+    private fun worstMove(moves: List<Game.HistoryRecord>, finalScore: Float): Pair<Int, Float>? {
+        var bestIndex = -1
+        var bestLoss = 0f
+        for (i in moves.indices) {
+            val before = moves[i].move.board.score
+            val after = if (i + 1 < moves.size) moves[i + 1].move.board.score else finalScore
+            if (!before.isFinite() || !after.isFinite()) continue
+            val loss = if (moves[i].isRedMove) before - after else after - before
+            if (loss > bestLoss) {
+                bestLoss = loss
+                bestIndex = i
+            }
+        }
+        return if (bestIndex >= 0) bestIndex to bestLoss else null
+    }
+
+    private fun fmtScore(score: Float): String = "%.2f".format(score)
 
     fun showNewGameConfirmDialog() {
         val builder = MaterialAlertDialogBuilder(this)
@@ -404,6 +541,9 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
 
                 updateGameHistory()
             }
+            binding.resignbt -> {
+                confirmResign()
+            }
             binding.exitbt -> {
                 saveThenExit();
             }
@@ -536,6 +676,30 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         val redIsMated = controller.game.currentBoard.bRedGo
         // 被将死的一方 == 用户执的一方 → 负；否则用户将死了对方 → 胜。
         recordGameOutcome(if (redIsMated == humanRed) 0.0 else 1.0)
+    }
+
+    /** 认输：先确认，避免误点；结束后立即判负并停掉引擎。 */
+    private fun confirmResign() {
+        val game = controller.game ?: return
+        if (game.isGameOver) {
+            setStatusText(gameOverText(game))
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("认输？")
+            .setMessage("认输后本局判负，会计入实战胜率。")
+            .setPositiveButton("认输") { _, _ -> resignGame() }
+            .setNegativeButton("继续对弈", null)
+            .show()
+    }
+
+    private fun resignGame() {
+        controller.resignGame()
+        if (humanPlaysRed != null && controller.isComputerPlaying) {
+            recordGameOutcome(0.0)
+        }
+        updateGameHistory()
     }
 
     // create fun to handle onbackpressed

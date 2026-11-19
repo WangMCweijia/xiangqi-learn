@@ -61,6 +61,8 @@ public class Game implements Serializable {
     public boolean isCheckMate = false;
     // 困毙：未被将军但无子可走，同样判负
     public boolean isStalemate = false;
+    // 认输：用户主动结束对局
+    public boolean isResigned = false;
 
     public Game(boolean isRedGoFirst){
         initGame(isRedGoFirst);
@@ -133,33 +135,46 @@ public class Game implements Serializable {
         isGameOver = false;
         isCheckMate = false;
         isStalemate = false;
+        isResigned = false;
+    }
+
+    /** 认输：直接结束对局。 */
+    public void resign() {
+        isGameOver = true;
+        isCheckMate = false;
+        isStalemate = false;
+        isResigned = true;
     }
 
     public GameStatus updateGameStatus(){
-        if(currentMove == null) {
-            return GameStatus.MOVE;
-        }
+        // 走完一步后 currentBoard.bRedGo 就是需要判断的一方，恢复存档时同样成立。
+        // 原来依赖 currentMove（只有本次会话走过棋才有值），导致重开 App 后被将死的局面
+        // 永远不会再判终局，界面依旧提示"等待红方走棋"。
+        return evaluatePositionStatus();
+    }
 
-        // 检查刚走完一步之后，对方是否被将军/将死/困毙
-        int king = Piece.isRed(currentMove.piece) ? Piece.BJIANG : Piece.WSHUAI;
+    /**
+     * 用当前局面判断"轮到的一方"是否被将军 / 将死 / 困毙。
+     * 残局摆子没有将帅时无法判断，返回 MOVE。
+     */
+    public GameStatus evaluatePositionStatus() {
+        if (currentBoard == null) return GameStatus.MOVE;
+        boolean redToMove = currentBoard.bRedGo;
+        int king = redToMove ? Piece.WSHUAI : Piece.BJIANG;
         Position pos = Rule.findJiangShuaiPos(king, currentBoard);
-        if(pos == null) {
-            // 残局摆子时可能没有将帅，无法判断将军/将死/困毙
+        if (pos == null) {
             return GameStatus.MOVE;
         }
         boolean isCheck = Rule.isJiangShuaiInDanger(king, pos, currentBoard);
-        boolean noLegalMove = !Rule.hasLegalMove(king == Piece.WSHUAI, currentBoard);
+        boolean noLegalMove = !Rule.hasLegalMove(redToMove, currentBoard);
 
-        if(noLegalMove){
+        if (noLegalMove) {
             isGameOver = true;
             isCheckMate = isCheck;
             isStalemate = !isCheck;
             return GameStatus.CHECKMATE;
-        } else if(isCheck) {
-            return GameStatus.CHECK;
-        } else {
-            return GameStatus.MOVE;
         }
+        return isCheck ? GameStatus.CHECK : GameStatus.MOVE;
     }
 
     public boolean generateSuggestedMoves(List<PvInfo> multiPVs) {

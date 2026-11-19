@@ -96,6 +96,24 @@
                 android:contentDescription="选择第3个建议"
                 android:tooltipText="选择第3个建议"
                 app:srcCompat="@drawable/looks_3" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/resignbt"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginStart="6dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingHorizontal="10dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:textAllCaps="false"
+                android:text="认输"
+                android:textColor="@color/ui_red"
+                android:textSize="12sp"
+                app:backgroundTint="@color/ui_surface"
+                app:cornerRadius="10dp"
+                app:strokeColor="@color/ui_red"
+                app:strokeWidth="1dp" />
         </LinearLayout>
         <LinearLayout
             android:layout_width="match_parent"

@@ -108,4 +108,29 @@ class StudyModulesTest {
         assertTrue(got.isNotEmpty())
         assertTrue(got.size <= 10)
     }
+
+    @Test
+    fun `every opening question has a stable unique id and can be looked up`() {
+        // 错题本靠题号把原题找回来，题号必须唯一且洗牌后不变
+        val all = OpeningQuestions.pickMany(999, Random(7))
+        assertEquals(all.size, all.map { it.id }.distinct().size)
+        all.forEach { q ->
+            assertTrue(q.id.startsWith("opening-"))
+            // 洗牌后按 id 取回来，题目文本必须还是同一道
+            assertEquals(q.question, OpeningQuestions.byId(q.id)?.question)
+        }
+    }
+
+    @Test
+    fun `wrong answer book entry remembers its module`() {
+        var state = ProgressState()
+        state = ProgressTracker.recordAnswer(state, StudyModule.OPENING, false, 100, "opening-01")
+        state = ProgressTracker.recordAnswer(state, StudyModule.ENDGAME, false, 100, "mate-0002")
+        val opening = state.reviewQueue.single { it.puzzleId == "opening-01" }
+        val endgame = state.reviewQueue.single { it.puzzleId == "mate-0002" }
+        assertEquals(StudyModule.OPENING, opening.module)
+        assertEquals(StudyModule.ENDGAME, endgame.module)
+        // 错题本展示全量，不只看今日到期
+        assertEquals(2, ProgressTracker.allReviewItems(state).size)
+    }
 }

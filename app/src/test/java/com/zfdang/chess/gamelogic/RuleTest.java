@@ -118,6 +118,29 @@ public class RuleTest {
     }
 
     @Test
+    public void testRestoredMateIsDetectedWithoutAnyMove() {
+        // 实战存档：黑双车错杀，红帅无路可走。恢复存档时没有"刚走过的 currentMove"，
+        // 老实现直接 return MOVE，界面就一直提示"等待红方走棋"。
+        Game game = new Game(true);
+        assertTrue(game.currentBoard.restoreFromFEN(
+                "4ka3/4a4/4b4/p3r1N1p/9/6P2/P7P/4KR2B/3r5/2B1rC1C1 w - - 0 1"));
+        assertEquals(GameStatus.CHECKMATE, game.evaluatePositionStatus());
+        assertTrue(game.isGameOver);
+        assertTrue(game.isCheckMate);
+        assertFalse(game.isStalemate);
+    }
+
+    @Test
+    public void testResignEndsGame() {
+        Game game = new Game(true);
+        assertFalse(game.isGameOver);
+        game.resign();
+        assertTrue(game.isGameOver);
+        assertTrue(game.isResigned);
+        assertFalse(game.isCheckMate);
+    }
+
+    @Test
     public void testNoKingIsNotStalemate() {
         // 黑方无将且无子：无法判断终局，不应判困毙
         Game game = new Game(true);

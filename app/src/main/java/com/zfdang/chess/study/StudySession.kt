@@ -17,15 +17,21 @@ object StudySession {
     var results: MutableList<Boolean> = mutableListOf()
     var mode: Mode = Mode.PRACTICE
     var module: StudyModule = StudyModule.MATE
+    /**
+     * 本次是"错题重做"会话：错题队列由 settleReview 统一结算，
+     * 普通训练才走 recordAnswer 新增错题，避免同一题被结算两次、复习间隔被跳级。
+     */
+    var isReviewSession: Boolean = false
     /** 训练结果是否已被学习中心取走（防止每次 onResume 都弹一次小结）。 */
     var resultsConsumed: Boolean = true
 
-    fun start(list: List<Puzzle>, mode: Mode, module: StudyModule) {
+    fun start(list: List<Puzzle>, mode: Mode, module: StudyModule, fromReview: Boolean = false) {
         puzzles = list
         index = 0
         results = mutableListOf()
         this.mode = mode
         this.module = module
+        isReviewSession = fromReview
         resultsConsumed = false
     }
 
