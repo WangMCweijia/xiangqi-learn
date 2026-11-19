@@ -104,7 +104,7 @@ jobs:
       # Copy to a staging directory first: upload-artifact derives the archive layout from the
       # least common ancestor of its inputs, so new paths would silently shift every download path.
       - name: Stage release artifacts
-        if: github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true
+        if: (github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true) || github.event_name == 'workflow_dispatch'
         run: |
           mkdir -p release-staging
           cp app/build/outputs/apk/armv8-dotprod-/release/*.apk release-staging/
@@ -112,7 +112,7 @@ jobs:
 
       - name: Upload release APK artifacts
         # PR 也上传：配置了签名 Secrets 后，评审阶段就能直接下载已签名的 release 包验证。
-        if: github.event_name != 'pull_request_target'
+        if: github.event_name != 'pull_request_target' && github.event_name != 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: chessfish-apks-${{ github.run_number }}
@@ -121,7 +121,7 @@ jobs:
             app/build/outputs/apk/armv8-dotprod-/release/*.apk
 
       - name: Preserve merged build for release
-        if: github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true
+        if: (github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true) || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: release-apks
@@ -129,8 +129,11 @@ jobs:
           path: release-staging
 
   release:
-    # PR updates, unmerged closures and direct pushes never publish releases.
-    if: github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'master'
+    # 合并 PR 与手动触发都直接发布 Release；PR 更新和普通推送不发布。
+    if: |
+      (github.event_name == 'pull_request_target' && github.event.action == 'closed'
+        && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'master')
+      || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     permissions:
