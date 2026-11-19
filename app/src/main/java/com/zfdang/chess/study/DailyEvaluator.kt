@@ -84,13 +84,13 @@ object DailyEvaluator {
         } ?: ""
 
         val message = when {
-            delta == null -> "$dayLabel做了 ${target.answered} 题，正确率 $accPct%$gameNote。" +
+            delta == null -> "${dayLabel}做了 ${target.answered} 题，正确率 $accPct%$gameNote。" +
                 "再积累几次练习（基准至少 $BASELINE_MIN_SAMPLES 题）就能判断棋力涨跌。"
-            trend == TrainingTrend.IMPROVING -> "$dayLabel做了 ${target.answered} 题，正确率 $accPct%$gameNote，" +
+            trend == TrainingTrend.IMPROVING -> "${dayLabel}做了 ${target.answered} 题，正确率 $accPct%$gameNote，" +
                 "比之前 $baselinePct% 高 $deltaPct 个百分点 —— 棋力在进步，训练会相应提高难度。"
-            trend == TrainingTrend.DECLINING -> "$dayLabel做了 ${target.answered} 题，正确率 $accPct%$gameNote，" +
+            trend == TrainingTrend.DECLINING -> "${dayLabel}做了 ${target.answered} 题，正确率 $accPct%$gameNote，" +
                 "比之前 $baselinePct% 低 $deltaPct 个百分点 —— 状态有回落，训练会先巩固基础。"
-            else -> "$dayLabel做了 ${target.answered} 题，正确率 $accPct%$gameNote，" +
+            else -> "${dayLabel}做了 ${target.answered} 题，正确率 $accPct%$gameNote，" +
                 "与之前 $baselinePct% 基本持平 —— 保持当前节奏即可。"
         }
 
