@@ -63,7 +63,7 @@ class StudyHubActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
             .setTitle("重新测评")
-            .setMessage("7 道杀法题 + 1 道开局常识，约 10 分钟。完成后会用新成绩覆盖当前等级。")
+            .setMessage("9 道杀法题（一至五步杀）+ 1 道开局常识，约 15 分钟。完成后会用新成绩覆盖当前等级。")
             .setPositiveButton("开始") { _, _ -> startAssessment() }
             .setNegativeButton("取消", null)
             .show()
@@ -111,7 +111,7 @@ class StudyHubActivity : AppCompatActivity() {
         val reassess = findViewById<Button>(R.id.hub_reassess)
 
         if (level == 0) {
-            levelText.text = "尚未测评：先花约 10 分钟完成能力测评，或自报等级开始。"
+            levelText.text = "尚未测评：先花约 15 分钟完成能力测评，或自报等级开始。"
             assessCard.visibility = LinearLayout.VISIBLE
             planCard.visibility = LinearLayout.GONE
             reassess.visibility = LinearLayout.GONE
@@ -222,9 +222,14 @@ class StudyHubActivity : AppCompatActivity() {
             toast("题库尚未生成，请稍后再试，或先自报等级。")
             return
         }
-        // 测评组成：一步杀×3、二步杀×2、三步杀×2（开局常识在杀法后补一题）。
-        val puzzles = PuzzleBank.pick(this, 1, 3) + PuzzleBank.pick(this, 2, 2) + PuzzleBank.pick(this, 3, 2)
-        if (puzzles.size < 7) {
+        // 测评组成：一步杀×1、二步杀×2、三步杀×2、四步杀×2、五步杀×2（开局常识在杀法后补一题）。
+        // 必须覆盖到四、五步杀：只考一至三步杀时几乎人人全对，定级普遍虚高。
+        val puzzles = PuzzleBank.pick(this, 1, 1) +
+            PuzzleBank.pick(this, 2, 2) +
+            PuzzleBank.pick(this, 3, 2) +
+            PuzzleBank.pick(this, 4, 2) +
+            PuzzleBank.pick(this, 5, 2)
+        if (puzzles.size < 9) {
             toast("题库题量不足（现有 ${puzzles.size} 题），请稍后再试。")
             return
         }
@@ -266,6 +271,7 @@ class StudyHubActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
             .setTitle("最后一题 · 开局常识")
+            .setMessage(q.question)
             .setSingleChoiceItems(options, -1) { dialog, which ->
                 dialog.dismiss()
                 val openingCorrect = if (which == q.answerIndex) 1 else 0

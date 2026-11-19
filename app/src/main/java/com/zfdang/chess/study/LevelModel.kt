@@ -3,7 +3,8 @@ package com.zfdang.chess.study
 /**
  * 等级模型：内部 1–9 级，映射棋协业余称号。
  *
- * 测评按"正确题数 + 用时"打分，映射到等级；支持自报等级 + 校准测试微调。
+ * 定级按"最高解出到几连杀"取证，而不是答对几道就给几分：
+ * 旧版只考一至三步杀，几乎人人都能全对，结果普遍定到 8–9 级，准确度极低。
  */
 object LevelModel {
 
@@ -19,54 +20,41 @@ object LevelModel {
         LEVEL_TITLES[level.coerceIn(MIN_LEVEL, MAX_LEVEL) - 1]
 
     /**
-     * 首次测评定级。
+     * 首次测评定级：按难度阶梯取证。
      *
-     * 计分：杀法 7 题各 2 分、残局判断 2 题各 2 分、开局常识 1 题 2 分，满分 20。
-     * 全对（20 分）= 候补大师档（8 级）；5 分钟内完成且接近满分再 +1（封顶 9 级棋协大师）。
+     * 测评卷：一步杀×1、二步杀×2、三步杀×2、四步杀×2、五步杀×2，另加 1 道开局常识。
+     * 规则只看"哪一档真的解出来了"，不因总用时快就白送一级：
+     * - 一步杀都解不出 → 1；只会一步杀 → 2；只会一、二步杀 → 3；依此类推
+     * - 四步杀解出 1 道 → 5；四步杀 2 道但五步杀全灭 → 6；四步杀 2 道 + 五步杀 1 道 → 7
+     * - 四步杀 2 道 + 五步杀 2 道 → 8；再答对开局常识 → 9
      *
-     * @param mateCorrect    杀法题正确数（共 7：一步杀×3、二步杀×2、三步杀×2）
-     * @param endgameCorrect 残局判断正确数（共 2）
-     * @param openingCorrect 开局常识正确数（共 1）
-     * @param secondsUsed    总用时（秒）
+     * @param mate 每题（连杀步数, 是否答对）
+     * @param openingCorrect 开局常识答对数
+     * @param openingTotal 开局常识题数（0 = 本次不考）
      */
     fun levelFromAssessment(
-        mateCorrect: Int,
-        endgameCorrect: Int,
-        openingCorrect: Int,
-        secondsUsed: Int,
+        mate: List<Pair<Int, Boolean>>,
+        openingCorrect: Int = 0,
+        openingTotal: Int = 0,
     ): Int {
-        val score = (mateCorrect + endgameCorrect + openingCorrect) * 2.0
-        return scoreToLevel(score, secondsUsed)
-    }
-
-    /**
-     * 按实际出题量比例化的定级（部分模块题库未接入时使用）。
-     * 得分 = (答对数 / 实际出题数) × 20，保证只测杀法+开局时满分仍可达 20。
-     */
-    fun levelFromAssessmentScaled(
-        correctTotal: Int,
-        administeredTotal: Int,
-        secondsUsed: Int,
-    ): Int {
-        if (administeredTotal <= 0) return 1
-        val score = correctTotal * 20.0 / administeredTotal
-        return scoreToLevel(score, secondsUsed)
-    }
-
-    private fun scoreToLevel(score: Double, secondsUsed: Int): Int {
-        val base = when {
-            score < 3.0 -> 1
-            score < 6.0 -> 2
-            score < 9.0 -> 3
-            score < 12.0 -> 4
-            score < 14.5 -> 5
-            score < 16.5 -> 6
-            score < 18.5 -> 7
-            else -> 8
+        if (mate.isEmpty()) return MIN_LEVEL
+        fun solved(steps: Int): Int = mate.count { it.first == steps && it.second }
+        val s1 = solved(1)
+        val s2 = solved(2)
+        val s3 = solved(3)
+        val s4 = solved(4)
+        val s5 = solved(5)
+        val openingOk = openingTotal > 0 && openingCorrect >= openingTotal
+        return when {
+            s1 == 0 -> 1
+            s2 == 0 -> 2
+            s3 == 0 -> 3
+            s4 == 0 -> 4
+            // 五步杀解出两道：即使四步杀只对一道，也说明计算力到位
+            s5 >= 2 -> if (openingOk) MAX_LEVEL else 8
+            s5 == 1 -> if (s4 >= 2) 7 else 5
+            else -> if (s4 >= 2) 6 else 5
         }
-        // 用时修正：接近满分且快速完成者上调一级。
-        val fast = secondsUsed in 1..300
-        return if (fast && score >= 16.5 && base < MAX_LEVEL) base + 1 else base
     }
 
     /**

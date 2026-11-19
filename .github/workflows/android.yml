@@ -16,6 +16,8 @@ on:
     types: [closed]
     paths-ignore:
       - 'docs/**'
+  # 手动触发：不合并代码也能在 GitHub 上产出可安装的 debug APK。
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -91,7 +93,15 @@ jobs:
 
       - name: Test, lint and build APKs
         # bundleRelease (AAB) omitted: bundletool's peak heap was OOM-killing the 7 GB runner.
-        run: ./gradlew testArmv8-DebugUnitTest testArmv8-dotprod-DebugUnitTest lintArmv8-Debug assembleRelease --stacktrace
+        # assembleArmv8-Debug 产出的 debug 包不依赖签名 Secrets，任何事件都能下载安装。
+        run: ./gradlew testArmv8-DebugUnitTest testArmv8-dotprod-DebugUnitTest lintArmv8-Debug assembleArmv8-Debug assembleRelease --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: chessfish-debug-${{ github.run_number }}
+          if-no-files-found: error
+          path: app/build/outputs/apk/armv8-/debug/*.apk
 
       - name: Create ZIP armv8
         working-directory: ./app/build/outputs/apk/armv8-/release/
@@ -117,7 +127,7 @@ jobs:
           cp app/build/outputs/apk/armv8-dotprod-/release/chessfish-armv8-dotprod.zip release-staging/
 
       - name: Upload APK artifacts on push
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: chessfish-apks-${{ github.run_number }}

@@ -44,7 +44,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="88dp"
                 android:layout_marginTop="8dp"
-                android:text="能力测评　 →\n一步杀/二步杀/三步杀 + 开局常识"
+                android:text="能力测评　 →\n一至五步杀 + 开局常识"
                 android:textSize="16sp"
                 android:gravity="start|center_vertical"
                 android:paddingStart="20dp"

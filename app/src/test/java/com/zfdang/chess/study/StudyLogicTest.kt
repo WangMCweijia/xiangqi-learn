@@ -16,25 +16,38 @@ class LevelModelTest {
         assertEquals("棋协大师", LevelModel.title(99)) // 越界钳制
     }
 
+    /** 造一份测评答卷：每档题量与答对数。 */
+    private fun sheet(s1: Int, s2: Int, s3: Int, s4: Int, s5: Int): List<Pair<Int, Boolean>> =
+        buildList {
+            add(1 to (s1 >= 1))
+            repeat(2) { add(2 to (it < s2)) }
+            repeat(2) { add(3 to (it < s3)) }
+            repeat(2) { add(4 to (it < s4)) }
+            repeat(2) { add(5 to (it < s5)) }
+        }
+
     @Test
-    fun `assessment maps low scores to beginner`() {
-        assertEquals(1, LevelModel.levelFromAssessment(1, 0, 0, 600)) // 2 分
-        assertEquals(4, LevelModel.levelFromAssessment(4, 1, 0, 600)) // 10 分
+    fun `assessment ladder requires actually solving harder mates`() {
+        assertEquals(1, LevelModel.levelFromAssessment(emptyList()))
+        // 一步杀都没解出
+        assertEquals(1, LevelModel.levelFromAssessment(sheet(0, 2, 2, 2, 2)))
+        // 只会一步杀
+        assertEquals(2, LevelModel.levelFromAssessment(sheet(1, 0, 0, 0, 0)))
+        // 一、二步杀全对
+        assertEquals(3, LevelModel.levelFromAssessment(sheet(1, 2, 0, 0, 0)))
+        // 一至三步杀全对，但四步杀解不出：旧版会给 8，现在只给 4
+        assertEquals(4, LevelModel.levelFromAssessment(sheet(1, 2, 2, 0, 0)))
+        assertEquals(5, LevelModel.levelFromAssessment(sheet(1, 2, 2, 1, 0)))
+        assertEquals(6, LevelModel.levelFromAssessment(sheet(1, 2, 2, 2, 0)))
+        assertEquals(7, LevelModel.levelFromAssessment(sheet(1, 2, 2, 2, 1)))
+        // 五步杀 2 道但四步杀只解出 1 道：仍按 8 级封顶的一半计，不给 9
+        assertEquals(8, LevelModel.levelFromAssessment(sheet(1, 2, 2, 1, 2)))
     }
 
     @Test
-    fun `assessment full score at normal speed is candidate-master`() {
-        // (7,2,1) 全对 = 20 分 → 8 级候补棋协大师
-        assertEquals(8, LevelModel.levelFromAssessment(7, 2, 1, 600))
-    }
-
-    @Test
-    fun `fast completion bumps level within cap`() {
-        // 全对且 5 分钟内 → 9 级棋协大师
-        assertEquals(9, LevelModel.levelFromAssessment(7, 2, 1, 200))
-        // 18 分（7,2,0）：普通速度 7 级，快速 +1 → 8
-        assertEquals(7, LevelModel.levelFromAssessment(7, 2, 0, 900))
-        assertEquals(8, LevelModel.levelFromAssessment(7, 2, 0, 200))
+    fun `only a perfect sheet with opening question reaches top level`() {
+        assertEquals(8, LevelModel.levelFromAssessment(sheet(1, 2, 2, 2, 2), openingCorrect = 0, openingTotal = 1))
+        assertEquals(9, LevelModel.levelFromAssessment(sheet(1, 2, 2, 2, 2), openingCorrect = 1, openingTotal = 1))
     }
 
     @Test
@@ -176,29 +189,6 @@ class ProgressTrackerTest {
         assertEquals(0, ProgressTracker.allowLevelChange(state, 100, -1))
         assertEquals(0, ProgressTracker.allowLevelChange(state, 100, 1))
         assertEquals(1, ProgressTracker.allowLevelChange(state, 101, 1))
-    }
-}
-
-class ScaledAssessmentTest {
-
-    @Test
-    fun `scaled assessment keeps full score reachable when modules are missing`() {
-        // 只测杀法7+开局1（残局题库未接入）：全对仍应达到 8 级（候补大师）
-        assertEquals(8, LevelModel.levelFromAssessmentScaled(8, 8, 600))
-        // 接近满分且快速完成 → 9
-        assertEquals(9, LevelModel.levelFromAssessmentScaled(8, 8, 200))
-        // 全错 → 1 级
-        assertEquals(1, LevelModel.levelFromAssessmentScaled(0, 8, 600))
-        // 零出题兜底 → 1 级
-        assertEquals(1, LevelModel.levelFromAssessmentScaled(0, 0, 600))
-    }
-
-    @Test
-    fun `original assessment mapping unchanged`() {
-        // 全套 10 题全对 = 20 分 → 8 级；快速 → 9
-        assertEquals(8, LevelModel.levelFromAssessment(7, 2, 1, 600))
-        assertEquals(9, LevelModel.levelFromAssessment(7, 2, 1, 200))
-        assertEquals(1, LevelModel.levelFromAssessment(0, 0, 0, 600))
     }
 }
 
