@@ -28,6 +28,7 @@ import com.zfdang.chess.study.RecipeEngine
 import com.zfdang.chess.study.StudyModule
 import com.zfdang.chess.study.StudySession
 import com.zfdang.chess.study.StudyStore
+import com.zfdang.chess.study.WrongItem
 import java.time.LocalDate
 
 /**
@@ -285,6 +286,7 @@ class StudyHubActivity : AppCompatActivity() {
         val state = store.loadProgress()
         val today = LocalDate.now().toEpochDay()
         val items = ProgressTracker.allReviewItems(state)
+        val ranking = ProgressTracker.wrongRanking(state)
 
         val dialog = MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
@@ -298,10 +300,19 @@ class StudyHubActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(4), dp(24), dp(8))
         }
+        fun sectionTitle(text: String) {
+            content.addView(TextView(this).apply {
+                this.text = text
+                textSize = 13f
+                setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
+                setPadding(0, dp(12), 0, dp(2))
+            })
+        }
 
+        // 一、今日复习队列：什么时候该再练。与下面的长期排行互不影响。
         if (items.isEmpty()) {
             content.addView(TextView(this).apply {
-                text = "还没有错题。做错的题会自动收进来，第二天进入复习。"
+                text = "还没有待复习的错题。做错的题会自动收进来，第二天进入复习。"
                 textSize = 15f
                 setTextColor(ContextCompat.getColor(context, R.color.ui_muted))
                 setPadding(0, dp(8), 0, dp(8))
@@ -309,11 +320,11 @@ class StudyHubActivity : AppCompatActivity() {
         } else {
             val dueCount = items.count { it.dueDay <= today }
             content.addView(TextView(this).apply {
-                text = "共 ${items.size} 道，今日到期 $dueCount 道。\n" +
+                text = "待复习 ${items.size} 道，今日到期 $dueCount 道。\n" +
                     "做错即收录（测评、训练都算）。点下面的模块就能马上重做，不必等到期。"
                 textSize = 15f
                 setTextColor(ContextCompat.getColor(context, R.color.ui_muted))
-                setPadding(0, dp(4), 0, dp(8))
+                setPadding(0, dp(4), 0, dp(4))
             })
             items.groupBy { it.module }.forEach { (module, list) ->
                 val due = list.count { it.dueDay <= today }
@@ -328,8 +339,71 @@ class StudyHubActivity : AppCompatActivity() {
             }
         }
 
-        dialog.setView(content)
+        // 二、长期易错排行：按累计做错次数排，做对也不删除，专门用来"哪道最该多练"。
+        if (ranking.isNotEmpty()) {
+            sectionTitle("易错排行（按累计做错次数，长期保存）")
+            val puzzleLabels = try {
+                PuzzleBank.load(this).associateBy { it.id }
+            } catch (e: Exception) {
+                emptyMap()
+            }
+            ranking.take(8).forEachIndexed { index, item ->
+                val label = when (item.module) {
+                    StudyModule.OPENING ->
+                        OpeningQuestions.byId(item.puzzleId)?.question?.take(20) ?: item.puzzleId
+                    else -> puzzleLabels[item.puzzleId]?.let { p ->
+                        if (p.theme.isNotEmpty()) "${p.theme}（${p.id}）" else p.id
+                    } ?: item.puzzleId
+                }
+                content.addView(TextView(this).apply {
+                    text = "${index + 1}. ${RecipeEngine.label(item.module)} · $label · 错 ${item.wrongCount} 次"
+                    textSize = 14f
+                    setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
+                    setPadding(0, dp(3), 0, dp(3))
+                })
+            }
+            ranking.groupBy { it.module }.forEach { (module, list) ->
+                val take = list.size.coerceAtMost(10)
+                content.addView(Button(this).apply {
+                    isAllCaps = false
+                    text = "重练${RecipeEngine.label(module)}最易错的 $take 道"
+                    setOnClickListener {
+                        dialog.dismiss()
+                        startWrongRankRedo(module, list)
+                    }
+                })
+            }
+        }
+
+        // 排行 + 各模块按钮可能超出屏幕，包一层滚动容器
+        val scroll = android.widget.ScrollView(this).apply { addView(content) }
+        dialog.setView(scroll)
         dialog.show()
+    }
+
+    /** 按"错得最多"重练：只取长期账本，不碰今日复习队列的到期时间。 */
+    private fun startWrongRankRedo(module: StudyModule, items: List<WrongItem>) {
+        if (module == StudyModule.OPENING) {
+            val questions = items.mapNotNull { OpeningQuestions.byIdShuffled(it.puzzleId) }
+            if (questions.isEmpty()) {
+                toast("这些错题已不在题库中，已跳过。")
+                return
+            }
+            runOpeningQuiz(questions, redo = true)
+            return
+        }
+        if (!PuzzleBank.isAvailable(this)) {
+            toast("题库尚未生成，请稍后再试。")
+            return
+        }
+        val byId = PuzzleBank.load(this).associateBy { it.id }
+        val puzzles = items.take(20).mapNotNull { byId[it.puzzleId] }
+        if (puzzles.isEmpty()) {
+            toast("这些错题已不在题库中，已跳过。")
+            return
+        }
+        StudySession.start(puzzles, StudySession.Mode.PRACTICE, module, fromReview = true)
+        startActivity(Intent(this, PuzzleActivity::class.java))
     }
 
     /** 错题本里按模块重做：棋盘题进解题界面，开局常识回到选择题。 */

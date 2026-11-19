@@ -120,7 +120,9 @@ class Settings(private val context: Context) {
         return try {
             val study = com.zfdang.chess.study.StudyStore(context)
             val level = study.loadLevel()
-            if (level <= 0) return null
+            // 还没测评过：默认给"入门"，而不是回落到手动深度（默认 depth 20，等于满强度）。
+            // 学习版第一次进对弈就被满强度引擎碾压，用户只会以为软件坏了。
+            if (level <= 0) return com.zfdang.chess.study.AiTier.EASY
             // 实战近 10 盘胜率再微调一档：连赢就加难度，连输就减难度，
             // 否则"等级→档位"永远固定，对局手感不会跟着人走。
             val winRate = try {

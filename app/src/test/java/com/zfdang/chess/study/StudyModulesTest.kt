@@ -133,4 +133,29 @@ class StudyModulesTest {
         // 错题本展示全量，不只看今日到期
         assertEquals(2, ProgressTracker.allReviewItems(state).size)
     }
+
+    @Test
+    fun `wrong book keeps counting after the review item graduates`() {
+        var state = ProgressState()
+        state = ProgressTracker.recordAnswer(state, StudyModule.MATE, false, 100, "mate-a")
+        state = ProgressTracker.recordAnswer(state, StudyModule.MATE, false, 100, "mate-b")
+        state = ProgressTracker.recordAnswer(state, StudyModule.MATE, false, 101, "mate-a")
+        // 复习队列里做对才毕业；普通练习做对不动队列
+        state = ProgressTracker.settleReview(state, 102, listOf("mate-a" to true))
+
+        // 队列里做对就毕业，但长期账本不清零
+        assertTrue(state.reviewQueue.none { it.puzzleId == "mate-a" })
+        assertEquals(2, state.wrongBook.single { it.puzzleId == "mate-a" }.wrongCount)
+        // 排行榜按错误次数降序，错的多的排前面
+        assertEquals(listOf("mate-a", "mate-b"), ProgressTracker.wrongRanking(state).map { it.puzzleId })
+    }
+
+    @Test
+    fun `settleReview counts repeated mistakes even outside the daily queue`() {
+        // 按排行榜重练时，条目可能不在今日队列里；再次做错仍要累计
+        var state = ProgressState(wrongBook = listOf(WrongItem("mate-x", StudyModule.MATE, 2, 10)))
+        state = ProgressTracker.settleReview(state, 11, listOf("mate-x" to false))
+        assertEquals(3, state.wrongBook.single().wrongCount)
+        assertEquals(11, state.wrongBook.single().lastWrongDay)
+    }
 }

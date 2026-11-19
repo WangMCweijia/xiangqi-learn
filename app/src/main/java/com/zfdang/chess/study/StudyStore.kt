@@ -140,6 +140,16 @@ object ProgressJson {
             queue.put(entry)
         }
         obj.put("review", queue)
+        val wrong = org.json.JSONArray()
+        for (item in state.wrongBook) {
+            val entry = JSONObject()
+            entry.put("id", item.puzzleId)
+            entry.put("module", item.module.name)
+            entry.put("count", item.wrongCount)
+            entry.put("last", item.lastWrongDay)
+            wrong.put(entry)
+        }
+        obj.put("wrong", wrong)
         val games = org.json.JSONArray()
         for (v in state.recentGames) games.put(v)
         obj.put("games", games)
@@ -180,12 +190,43 @@ object ProgressJson {
                 )
             }
         } // 旧版 "queue" 只存数量不存题号，无法还原，直接丢弃
+
+        // 长期易错账本。旧版本没有这个字段：用现有错题队列补一份初始记录，
+        // 不然升级后所有历史错题的"错误次数"都会从 1 重新开始。
+        val wrongBook = mutableListOf<WrongItem>()
+        val wrongArr = obj.optJSONArray("wrong")
+        if (wrongArr != null) {
+            for (i in 0 until wrongArr.length()) {
+                val entry = wrongArr.optJSONObject(i) ?: continue
+                val id = entry.optString("id", "")
+                if (id.isEmpty()) continue
+                val module = try {
+                    StudyModule.valueOf(entry.optString("module", StudyModule.MATE.name))
+                } catch (e: IllegalArgumentException) {
+                    StudyModule.MATE
+                }
+                wrongBook.add(
+                    WrongItem(
+                        puzzleId = id,
+                        module = module,
+                        wrongCount = entry.optInt("count", 1).coerceAtLeast(1),
+                        lastWrongDay = entry.optLong("last", 0),
+                    )
+                )
+            }
+        } else {
+            for (item in queue) {
+                wrongBook.add(WrongItem(item.puzzleId, item.module, 1, item.dueDay - 1))
+            }
+        }
+
         val games = mutableListOf<Double>()
         val gamesArr = obj.optJSONArray("games") ?: org.json.JSONArray()
         for (i in 0 until gamesArr.length()) games.add(gamesArr.getDouble(i))
         return ProgressState(
             recentAnswers = answers,
             reviewQueue = queue,
+            wrongBook = wrongBook,
             recentGames = games,
             lastLevelChangeDay = obj.optLong("lastLevelChangeDay", -1),
             lastLevelChangeDir = obj.optInt("lastLevelChangeDir", 0),
