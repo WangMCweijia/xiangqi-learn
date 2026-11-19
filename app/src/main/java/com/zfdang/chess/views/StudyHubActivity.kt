@@ -164,6 +164,7 @@ class StudyHubActivity : AppCompatActivity() {
         }
         // 配方不只是文字：各模块题量取自同一份结构化任务表，训练入口与完成度共用。
         findViewById<TextView>(R.id.hub_recipe).text = recipeText(todayRecipe, today)
+        orderModuleCards(todayRecipe)
 
         // 训练数据小结：各模块近期正确率 / 实战胜率 / 当前生效的 AI 难度。
         // 这几项原本都是死代码里算出来没人用的数字，现在摆到界面上，用户才看得出"配方在跟着水平变"。
@@ -198,6 +199,30 @@ class StudyHubActivity : AppCompatActivity() {
         // 题库可用性提示。
         findViewById<TextView>(R.id.hub_bank_hint).text =
             if (PuzzleBank.isAvailable(this)) "题库共 ${PuzzleBank.puzzleCount(this)} 题" else "题库尚未生成（流水线构建中）"
+    }
+
+    /** 下方入口顺序跟随今日配方的模块顺序。 */
+    private fun orderModuleCards(recipe: DailyRecipe) {
+        val plan = findViewById<LinearLayout>(R.id.hub_plan_card)
+        val cards = mapOf(
+            StudyModule.MATE to findViewById<View>(R.id.hub_mate),
+            StudyModule.ENDGAME to findViewById<View>(R.id.hub_endgame),
+            StudyModule.MIDDLEGAME to findViewById<View>(R.id.hub_midgame),
+            StudyModule.OPENING to findViewById<View>(R.id.hub_opening),
+            StudyModule.PLAY to findViewById<View>(R.id.hub_play),
+        )
+        val ordered = recipe.tasks.map { it.module }.distinct()
+            .plus(enumValues<StudyModule>().toList())
+            .distinct()
+            .mapNotNull { cards[it] }
+        if (ordered.isEmpty()) return
+        val review = findViewById<View>(R.id.hub_review)
+        val budget = findViewById<View>(R.id.hub_budget)
+        (ordered + review + budget).forEach { plan.removeView(it) }
+        ordered.forEach { plan.addView(it) }
+        // “错题重做”紧跟在杀法之后，其余入口按配方顺序排列，预算按钮固定在最后。
+        plan.addView(review, plan.indexOfChild(ordered.first()) + 1)
+        plan.addView(budget)
     }
 
     /** 配方文本：一句话摘要 + 各模块完成度（完成数由训练结束结算回写）。 */
