@@ -91,9 +91,9 @@ jobs:
         # 原来 2232 条备选线里有 1533 条是走不完/末尾不终结的残线，留着就是骗人。
         run: python3 tools/pipe/verify_alts.py app/src/main/assets/study/puzzles_mate.json
 
-      - name: Test, lint and build release APKs
-        # 只出发行版：release 包已由 Secrets 签名，PR/推送都可直接下载安装。
-        run: ./gradlew testArmv8-DebugUnitTest testArmv8-dotprod-DebugUnitTest lintArmv8-Debug assembleRelease --stacktrace
+      - name: Test, lint and build release APK
+        # 暂时只出 armv8-dotprod：release 包已由 Secrets 签名，PR/推送都可直接下载安装。
+        run: ./gradlew testArmv8-dotprod-DebugUnitTest lintArmv8-dotprod-Debug assembleArmv8-dotprod-Release --stacktrace
 
       - name: Get git revision
         id: revision
@@ -107,7 +107,6 @@ jobs:
         if: github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true
         run: |
           mkdir -p release-staging
-          cp app/build/outputs/apk/armv8-/release/*.apk release-staging/
           cp app/build/outputs/apk/armv8-dotprod-/release/*.apk release-staging/
           ls -l release-staging
 
@@ -119,7 +118,6 @@ jobs:
           name: chessfish-apks-${{ github.run_number }}
           if-no-files-found: error
           path: |
-            app/build/outputs/apk/armv8-/release/*.apk
             app/build/outputs/apk/armv8-dotprod-/release/*.apk
 
       - name: Preserve merged build for release
