@@ -53,6 +53,7 @@ object RecipeEngine {
      * @param moduleTiers    各模块当前难度档
      * @param errorRates     各模块滚动错误率（0.0–1.0，null = 无数据）
      * @param dueReviewCount 今日到期错题数
+     * @param trend          每日评估结论：退步就加大巩固题量，进步就把难度再抬一档
      */
     fun generate(
         level: Int,
@@ -60,6 +61,7 @@ object RecipeEngine {
         moduleTiers: Map<StudyModule, Int>,
         errorRates: Map<StudyModule, Double>,
         dueReviewCount: Int,
+        trend: TrainingTrend = TrainingTrend.UNKNOWN,
     ): DailyRecipe {
         val slots = BASE.entries.first { level in it.key }.value
         val scale = budgetMinutes.coerceAtLeast(10).toDouble() / 30.0
@@ -92,6 +94,18 @@ object RecipeEngine {
                         tier += 1
                         reason = "错误率仅${(rate * 100).toInt()}%，难度上调"
                     }
+                    // 每日评估联动：退步先练熟，进步再加难度。放在错误率规则之后，避免互相覆盖。
+                    when (trend) {
+                        TrainingTrend.DECLINING -> {
+                            items = (items * 1.3).toInt().coerceAtLeast(items + 1)
+                            if (reason.isEmpty()) reason = "每日评估：状态回落，巩固基础"
+                        }
+                        TrainingTrend.IMPROVING -> {
+                            tier = (tier + 1).coerceAtMost(MateTiers.stepsFor(5))
+                            if (reason.isEmpty()) reason = "每日评估：状态上升，提高难度"
+                        }
+                        else -> Unit
+                    }
                 }
             }
             tasks.add(StudyTask(module, minutes, items, tier, reason))
@@ -102,12 +116,20 @@ object RecipeEngine {
         }
 
         val total = tasks.sumOf { it.minutes }
+        val trendPrefix = when (trend) {
+            TrainingTrend.IMPROVING -> "每日评估：棋力上升，配方已提高难度。"
+            TrainingTrend.DECLINING -> "每日评估：状态回落，配方已加大巩固题量。"
+            TrainingTrend.STEADY -> "每日评估：与近期持平，保持节奏。"
+            TrainingTrend.UNKNOWN -> ""
+        }
         return DailyRecipe(
             tasks = tasks,
             level = level,
-            summary = "共约 ${total} 分钟：" + tasks.joinToString("；") {
-                "${label(it.module)} ${it.minutes}min" + if (it.items > 0) "/${it.items}${unit(it.module)}" else ""
-            },
+            summary = (if (trendPrefix.isEmpty()) "" else "$trendPrefix\n") +
+                "共约 ${total} 分钟：" + tasks.joinToString("；") {
+                    "${label(it.module)} ${it.minutes}min" + if (it.items > 0) "/${it.items}${unit(it.module)}" else ""
+                },
+            trend = trend,
         )
     }
 

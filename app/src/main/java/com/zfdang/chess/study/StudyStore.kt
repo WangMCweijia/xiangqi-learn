@@ -20,9 +20,47 @@ class StudyStore(context: Context) {
         prefs.edit().putInt(KEY_LEVEL, level.coerceIn(LevelModel.MIN_LEVEL, LevelModel.MAX_LEVEL)).apply()
     }
 
+    /**
+     * 修改等级并把这次变化写进棋力时间线。
+     *
+     * 所有改等级的地方（测评 / 自报 / 每日自动校准）都应该走这里，
+     * 否则用户在"棋力变化记录"里看不到这次变化，等级变成无来源的数字。
+     *
+     * @return 追加记录后的进度状态（调用方继续在这个 state 上做记录再保存）
+     */
+    fun recordLevel(
+        level: Int,
+        epochDay: Long,
+        source: String,
+        note: String = "",
+    ): ProgressState {
+        val previous = loadLevel()
+        val target = level.coerceIn(LevelModel.MIN_LEVEL, LevelModel.MAX_LEVEL)
+        if (previous == target) return loadProgress()
+        saveLevel(target)
+        val state = loadProgress()
+        val updated = ProgressTracker.noteLevelHistory(state, epochDay, previous, target, source, note)
+        saveProgress(updated)
+        return updated
+    }
+
     fun loadProgress(): ProgressState {
         val json = prefs.getString(KEY_PROGRESS, null) ?: return ProgressState()
-        return ProgressJson.fromJson(JSONObject(json))
+        val state = ProgressJson.fromJson(JSONObject(json))
+        // 老版本用户已经有等级、但没有历史记录：补一条"历史等级"作为起点，
+        // 否则「棋力变化记录」对他们永远是空的。
+        val level = loadLevel()
+        if (state.levelHistory.isEmpty() && level > 0) {
+            return ProgressTracker.noteLevelHistory(
+                state,
+                java.time.LocalDate.now().toEpochDay(),
+                previous = 0,
+                level = level,
+                source = "历史等级（升级后补记）",
+                note = "升级前已定级",
+            )
+        }
+        return state
     }
 
     fun saveProgress(state: ProgressState) {
@@ -153,6 +191,28 @@ object ProgressJson {
         val games = org.json.JSONArray()
         for (v in state.recentGames) games.put(v)
         obj.put("games", games)
+        val levelHistory = org.json.JSONArray()
+        for (change in state.levelHistory) {
+            val entry = JSONObject()
+            entry.put("day", change.day)
+            entry.put("level", change.level)
+            entry.put("prev", change.previous)
+            entry.put("source", change.source)
+            entry.put("note", change.note)
+            levelHistory.put(entry)
+        }
+        obj.put("levelHistory", levelHistory)
+        val daily = org.json.JSONArray()
+        for (stat in state.dailyLog) {
+            val entry = JSONObject()
+            entry.put("day", stat.day)
+            entry.put("answered", stat.answered)
+            entry.put("correct", stat.correct)
+            entry.put("games", stat.games)
+            entry.put("score", stat.score)
+            daily.put(entry)
+        }
+        obj.put("daily", daily)
         obj.put("lastLevelChangeDay", state.lastLevelChangeDay)
         obj.put("lastLevelChangeDir", state.lastLevelChangeDir)
         return obj
@@ -223,11 +283,50 @@ object ProgressJson {
         val games = mutableListOf<Double>()
         val gamesArr = obj.optJSONArray("games") ?: org.json.JSONArray()
         for (i in 0 until gamesArr.length()) games.add(gamesArr.getDouble(i))
+
+        val levelHistory = mutableListOf<LevelChange>()
+        val historyArr = obj.optJSONArray("levelHistory")
+        if (historyArr != null) {
+            for (i in 0 until historyArr.length()) {
+                val entry = historyArr.optJSONObject(i) ?: continue
+                val level = entry.optInt("level", 0)
+                if (level <= 0) continue
+                levelHistory.add(
+                    LevelChange(
+                        day = entry.optLong("day", 0),
+                        level = level,
+                        previous = entry.optInt("prev", 0),
+                        source = entry.optString("source", ""),
+                        note = entry.optString("note", ""),
+                    )
+                )
+            }
+        }
+
+        val dailyLog = mutableListOf<DailyStat>()
+        val dailyArr = obj.optJSONArray("daily")
+        if (dailyArr != null) {
+            for (i in 0 until dailyArr.length()) {
+                val entry = dailyArr.optJSONObject(i) ?: continue
+                dailyLog.add(
+                    DailyStat(
+                        day = entry.optLong("day", 0),
+                        answered = entry.optInt("answered", 0),
+                        correct = entry.optInt("correct", 0),
+                        games = entry.optInt("games", 0),
+                        score = entry.optDouble("score", 0.0),
+                    )
+                )
+            }
+        }
+
         return ProgressState(
             recentAnswers = answers,
             reviewQueue = queue,
             wrongBook = wrongBook,
             recentGames = games,
+            levelHistory = levelHistory,
+            dailyLog = dailyLog,
             lastLevelChangeDay = obj.optLong("lastLevelChangeDay", -1),
             lastLevelChangeDir = obj.optInt("lastLevelChangeDir", 0),
         )
@@ -241,6 +340,7 @@ object RecipeJson {
         val obj = JSONObject()
         obj.put("level", recipe.level)
         obj.put("summary", recipe.summary)
+        obj.put("trend", recipe.trend.name)
         val tasks = org.json.JSONArray()
         for (task in recipe.tasks) {
             val item = JSONObject()
@@ -279,6 +379,11 @@ object RecipeJson {
             tasks = tasks,
             level = obj.optInt("level", 0),
             summary = obj.optString("summary", ""),
+            trend = try {
+                TrainingTrend.valueOf(obj.optString("trend", TrainingTrend.UNKNOWN.name))
+            } catch (e: IllegalArgumentException) {
+                TrainingTrend.UNKNOWN
+            },
         )
     }
 }

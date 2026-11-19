@@ -185,11 +185,12 @@
             <TextView
                 android:id="@+id/review_text"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="132dp"
                 android:layout_marginTop="4dp"
                 android:text=""
                 android:textSize="12sp"
                 android:lineSpacingExtra="3dp"
+                android:scrollbars="vertical"
                 android:textColor="@color/ui_ink" />
             <LinearLayout
                 android:layout_width="match_parent"

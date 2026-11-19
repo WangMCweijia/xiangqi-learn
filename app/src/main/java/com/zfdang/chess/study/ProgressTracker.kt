@@ -25,6 +25,33 @@ data class WrongItem(
     val lastWrongDay: Long = 0,
 )
 
+/**
+ * 一次棋力（等级）变化。用户要的是"什么时候是多少、什么时候变成多少"的时间线，
+ * 所以每次等级真正变化都追加一条，带来源（测评 / 自报 / 自动校准）和日期。
+ */
+data class LevelChange(
+    val day: Long,
+    val level: Int,
+    /** 变更前的等级；0 表示首次定级。 */
+    val previous: Int = 0,
+    /** 来源：测评 / 自报 / 自动校准。 */
+    val source: String = "",
+    val note: String = "",
+)
+
+/** 单日练习统计：用于"每天给一次棋力评估"，不用每次重新测评。 */
+data class DailyStat(
+    val day: Long,
+    val answered: Int = 0,
+    val correct: Int = 0,
+    val games: Int = 0,
+    /** 实战得分累加（胜 1 / 和 0.5 / 负 0）。 */
+    val score: Double = 0.0,
+) {
+    fun accuracy(): Double? = if (answered == 0) null else correct.toDouble() / answered
+    fun winRate(): Double? = if (games == 0) null else score / games
+}
+
 data class ProgressState(
     /** 各模块最近答题结果（true=对），用于滚动窗口。 */
     val recentAnswers: Map<StudyModule, List<Boolean>> = emptyMap(),
@@ -34,6 +61,10 @@ data class ProgressState(
     val wrongBook: List<WrongItem> = emptyList(),
     /** 实战最近 10 盘（1.0 胜 / 0.5 和 / 0.0 负）。 */
     val recentGames: List<Double> = emptyList(),
+    /** 棋力变化时间线（按日期升序，最多保留 [MAX_LEVEL_HISTORY] 条）。 */
+    val levelHistory: List<LevelChange> = emptyList(),
+    /** 逐日练习统计（按日期升序，保留最近 [MAX_DAILY_LOG] 天）。 */
+    val dailyLog: List<DailyStat> = emptyList(),
     /** 最近一次等级调整的 epochDay 与方向。 */
     val lastLevelChangeDay: Long = -1,
     val lastLevelChangeDir: Int = 0,
@@ -62,6 +93,12 @@ object ProgressTracker {
     private const val WINDOW = 20
     private val REVIEW_INTERVALS = longArrayOf(1, 3, 7)
 
+    /** 棋力时间线最多保留的条数（够看一年多的变化）。 */
+    const val MAX_LEVEL_HISTORY = 200
+
+    /** 逐日统计保留天数。 */
+    const val MAX_DAILY_LOG = 90
+
     fun recordAnswer(
         state: ProgressState,
         module: StudyModule,
@@ -86,6 +123,9 @@ object ProgressTracker {
             recentAnswers = state.recentAnswers + (module to trimmed),
             reviewQueue = queue,
             wrongBook = wrongBook,
+            dailyLog = updateDaily(state.dailyLog, epochDay) {
+                it.copy(answered = it.answered + 1, correct = it.correct + if (correct) 1 else 0)
+            },
         )
     }
 
@@ -167,8 +207,38 @@ object ProgressTracker {
     fun wrongRanking(state: ProgressState, module: StudyModule): List<WrongItem> =
         wrongRanking(state).filter { it.module == module }
 
-    fun recordGame(state: ProgressState, result: Double): ProgressState =
-        state.copy(recentGames = (state.recentGames + result).takeLast(10))
+    fun recordGame(state: ProgressState, result: Double, epochDay: Long): ProgressState =
+        state.copy(
+            recentGames = (state.recentGames + result).takeLast(10),
+            dailyLog = updateDaily(state.dailyLog, epochDay) {
+                it.copy(games = it.games + 1, score = it.score + result)
+            },
+        )
+
+    /** 追加一条棋力变化记录（等级本身由 StudyStore 保存）。 */
+    fun noteLevelHistory(
+        state: ProgressState,
+        epochDay: Long,
+        previous: Int,
+        level: Int,
+        source: String,
+        note: String = "",
+    ): ProgressState = state.copy(
+        levelHistory = (state.levelHistory + LevelChange(epochDay, level, previous, source, note))
+            .takeLast(MAX_LEVEL_HISTORY),
+    )
+
+    /** 按日期更新（或新建）当日统计，并清理过旧数据。 */
+    private fun updateDaily(
+        log: List<DailyStat>,
+        day: Long,
+        change: (DailyStat) -> DailyStat,
+    ): List<DailyStat> {
+        val result = log.toMutableList()
+        val idx = result.indexOfFirst { it.day == day }
+        if (idx >= 0) result[idx] = change(result[idx]) else result.add(change(DailyStat(day)))
+        return result.sortedBy { it.day }.takeLast(MAX_DAILY_LOG)
+    }
 
     /**
      * 等级调整守门：每天最多调整一次（无论方向）。

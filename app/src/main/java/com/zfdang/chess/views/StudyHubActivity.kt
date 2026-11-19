@@ -16,6 +16,7 @@ import androidx.appcompat.content.res.AppCompatResources
 import com.zfdang.chess.GameActivity
 import com.zfdang.chess.R
 import com.zfdang.chess.Settings
+import com.zfdang.chess.study.DailyEvaluator
 import com.zfdang.chess.study.DailyRecipe
 import com.zfdang.chess.study.LevelCalibrator
 import com.zfdang.chess.study.LevelModel
@@ -61,6 +62,7 @@ class StudyHubActivity : AppCompatActivity() {
             startActivity(Intent(this, GameActivity::class.java))
         }
         findViewById<Button>(R.id.hub_budget).setOnClickListener { showBudgetDialog() }
+        findViewById<Button>(R.id.hub_level_history).setOnClickListener { showLevelHistory() }
         // 定级不是一次性的：棋力会变，配方也要跟着变，所以随时允许重新测评。
         findViewById<Button>(R.id.hub_reassess).setOnClickListener { confirmReassess() }
     }
@@ -121,6 +123,7 @@ class StudyHubActivity : AppCompatActivity() {
             assessCard.visibility = LinearLayout.VISIBLE
             planCard.visibility = LinearLayout.GONE
             reassess.visibility = LinearLayout.GONE
+            findViewById<TextView>(R.id.hub_evaluation).visibility = View.GONE
             return
         }
 
@@ -133,12 +136,22 @@ class StudyHubActivity : AppCompatActivity() {
             val result = LevelCalibrator.calibrate(state, level, today)
             if (result != null) {
                 level = result.newLevel
-                store.saveLevel(level)
                 state = ProgressTracker.noteLevelChange(state, today, result.delta)
                 store.saveProgress(state)
+                // 走 recordLevel 才会把这次变化写进「棋力变化记录」时间线
+                store.recordLevel(level, today, "自动校准（每日评估）", result.reason)
                 calibrationNote = "（${result.reason}）"
                 lastCalibrationNote = result.reason
             }
+        }
+
+        // 每日棋力评估：用最近一个练习日的正确率对比前几天基准，不用每次重新测评。
+        // 评估结论同时决定今天配方的侧重（退步→巩固，进步→加难度）。
+        val evaluation = DailyEvaluator.evaluate(store.loadProgress(), today)
+        val trend = evaluation.trend
+        findViewById<TextView>(R.id.hub_evaluation).apply {
+            visibility = View.VISIBLE
+            text = "每日棋力评估\n${evaluation.message}"
         }
 
         reassess.visibility = LinearLayout.VISIBLE
@@ -148,10 +161,11 @@ class StudyHubActivity : AppCompatActivity() {
         levelText.text = "当前等级：${LevelModel.title(level)}（$level 级）$calibrationNote"
 
         // 每日配方：当日已生成且输入未变则复用，否则重新计算。
-        // 等级刚自动校准过、或预算被改过时必须重算 —— 否则"改预算立即生效"是假的。
+        // 等级刚自动校准过、预算被改过、或每日评估结论变了，都必须重算 ——
+        // 否则"棋力变化后训练内容跟着调整"就只是写在界面上的话。
         val budgetMinutes = store.loadBudget()
         val cached = store.loadRecipe(today)?.takeIf {
-            store.loadRecipeBudget() == budgetMinutes && calibrationNote.isEmpty()
+            store.loadRecipeBudget() == budgetMinutes && calibrationNote.isEmpty() && it.trend == trend
         }
         val todayRecipe = cached ?: run {
             val progress = store.loadProgress()
@@ -161,6 +175,7 @@ class StudyHubActivity : AppCompatActivity() {
                 moduleTiers = store.loadTiers(),
                 errorRates = StudyModule.values().mapNotNull { m -> progress.errorRate(m)?.let { m to it } }.toMap(),
                 dueReviewCount = ProgressTracker.dueReviews(progress, today),
+                trend = trend,
             ).also { store.saveRecipe(today, it, budgetMinutes) }
         }
         // 配方不只是文字：各模块题量取自同一份结构化任务表，训练入口与完成度共用。
@@ -493,10 +508,10 @@ class StudyHubActivity : AppCompatActivity() {
     private fun finishAssessment(q: OpeningQuestion, selectedIndex: Int) {
         val openingCorrect = if (selectedIndex == q.answerIndex) 1 else 0
         val level = StudySession.assessmentLevel(openingCorrect, 1)
-        store.saveLevel(level)
-        // 首测成绩直接作为初始滚动窗口，供配方引擎参考。
         val today = LocalDate.now().toEpochDay()
-        var state = store.loadProgress()
+        // 定级写入棋力时间线（首次测评 previous=0），用户可以在「棋力变化记录」里看到起点。
+        var state = store.recordLevel(level, today, "测评", "测评成绩定级")
+        // 首测成绩直接作为初始滚动窗口，供配方引擎参考。
         // 带上题号：测评里做错的杀法题也要进错题本，否则这些题永远不再出现。
         StudySession.puzzles.take(StudySession.results.size)
             .zip(StudySession.results) { puzzle, ok -> puzzle.id to ok }
@@ -520,7 +535,7 @@ class StudyHubActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("自报当前水平")
             .setItems(titles) { _, which ->
-                store.saveLevel(which + 1)
+                store.recordLevel(which + 1, LocalDate.now().toEpochDay(), "自报", "自报等级")
                 toast("已按自报等级开始，做几天题后会自动校准。")
                 render()
             }
@@ -654,6 +669,63 @@ class StudyHubActivity : AppCompatActivity() {
             }
         }
         askNext()
+    }
+
+    /**
+     * 棋力变化记录：按时间从近到远列出每次等级变化。
+     * 回答"从什么时候开始棋力是多少，到什么时候变成了多少"。
+     */
+    private fun showLevelHistory() {
+        val state = store.loadProgress()
+        val history = state.levelHistory
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), dp(8))
+        }
+        val current = store.loadLevel()
+        content.addView(TextView(this).apply {
+            text = if (current > 0) {
+                "当前：${LevelModel.title(current)}（$current 级）"
+            } else {
+                "当前尚未定级"
+            }
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
+        })
+        if (history.isEmpty()) {
+            content.addView(TextView(this).apply {
+                text = "还没有等级变化记录。完成测评或训练几天后，棋力变化会自动记录在这里。"
+                textSize = 14f
+                setTextColor(ContextCompat.getColor(context, R.color.ui_muted))
+                setPadding(0, dp(10), 0, 0)
+            })
+        } else {
+            history.sortedByDescending { it.day }.forEach { change ->
+                val from = if (change.previous > 0) {
+                    "${LevelModel.title(change.previous)}（${change.previous} 级）"
+                } else {
+                    "未定级"
+                }
+                val to = "${LevelModel.title(change.level)}（${change.level} 级）"
+                val date = LocalDate.ofEpochDay(change.day).toString()
+                content.addView(TextView(this).apply {
+                    text = "$date　$from → $to\n来源：${change.source.ifEmpty { "未知" }}" +
+                        if (change.note.isEmpty()) "" else "（${change.note}）"
+                    textSize = 14f
+                    setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
+                    setPadding(0, dp(10), 0, 0)
+                })
+            }
+        }
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("棋力变化记录")
+            .setView(android.widget.ScrollView(this).apply { addView(content) })
+            .setPositiveButton("关闭", null)
+            .show()
     }
 
     private fun showBudgetDialog() {
