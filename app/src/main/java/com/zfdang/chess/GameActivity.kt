@@ -560,7 +560,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
                 "对方 $mateSteps 步内可杀"
             }
         } else {
-            "$moverName视角 ${if (scoreCp >= 0) "+" else ""}${"%.2f".format(scoreCp / 100.0)}"
+            "${moverName}视角 ${if (scoreCp >= 0) "+" else ""}${"%.2f".format(scoreCp / 100.0)}"
         }
 
         if (displayIndex == 0) {
