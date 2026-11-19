@@ -47,6 +47,31 @@ object PuzzleJudge {
     }
 
     /**
+     * 在题库自带的备选线里找一条与当前走法一致的线。
+     *
+     * 备选线是 build_mate_puzzles.py 枚举、verify_alts.py 校验过的完整着法序列，
+     * 每步都合法且确实收杀。用户走到哪一步偏离正解，只要某条备选线在**同一位置**
+     * 有同样的着法、且之前走过的着法完全一致，就切换到那条线 —— 后续防守继续按
+     * 这条线播，不必每步都惊动引擎（引擎核验只作为题库没覆盖到的兜底）。
+     *
+     * @param alternatives 题库备选线
+     * @param index 当前这一步在整条线中的下标（攻守合计）
+     * @param playedBefore 这一步之前已经走过的着法（UCCI，按顺序）
+     * @param actual 用户刚走的着法（UCCI）
+     * @return 匹配到的线；没有则 null
+     */
+    fun matchAlternative(
+        alternatives: List<List<String>>,
+        index: Int,
+        playedBefore: List<String>,
+        actual: String,
+    ): List<String>? = alternatives.firstOrNull { line ->
+        line.size > index &&
+            line[index] == actual &&
+            line.take(playedBefore.size) == playedBefore
+    }
+
+    /**
      * 引擎核验结果是否证明"红方仍能强制成杀"。
      *
      * UCI 的 score 是**轮到走的一方**视角。用户刚走完，轮到黑方，

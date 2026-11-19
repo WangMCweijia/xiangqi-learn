@@ -2,6 +2,7 @@ package com.zfdang.chess.study
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,5 +89,30 @@ class PuzzleJudgeTest {
         // 评估值再高也不算：没有算清杀就不能放宽
         assertFalse(PuzzleJudge.engineProvesRedMate(isMate = false, score = -30000))
         assertFalse(PuzzleJudge.engineProvesRedMate(isMate = false, score = 900))
+    }
+
+    /** 题库自带的备选线：同一位置同一着法即可整条切换。 */
+    @Test
+    fun `alternative line matches at the same index`() {
+        val alts = listOf(
+            listOf("h2e2", "h9g7", "c5c8"),
+            listOf("b0c2", "b9c7", "c3c4"),
+        )
+        assertEquals(alts[1], PuzzleJudge.matchAlternative(alts, 0, emptyList(), "b0c2"))
+        assertEquals(alts[0], PuzzleJudge.matchAlternative(alts, 2, listOf("h2e2", "h9g7"), "c5c8"))
+    }
+
+    /** 之前走过的着法必须完全一致，否则局面不同，不能套用备选线。 */
+    @Test
+    fun `alternative line requires identical prefix`() {
+        val alts = listOf(listOf("h2e2", "h9g7", "c5c8"))
+        assertNull(PuzzleJudge.matchAlternative(alts, 2, listOf("h2e2", "b9c7"), "c5c8"))
+    }
+
+    @Test
+    fun `alternative line rejects unknown move and out of range index`() {
+        val alts = listOf(listOf("h2e2"))
+        assertNull(PuzzleJudge.matchAlternative(alts, 0, emptyList(), "b0c2"))
+        assertNull(PuzzleJudge.matchAlternative(alts, 5, emptyList(), "h2e2"))
     }
 }
