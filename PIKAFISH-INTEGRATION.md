@@ -21,7 +21,7 @@ Use JDK 17, Android SDK 36, NDK 27.0.12077973 and the Gradle wrapper. The app ta
 ./gradlew 'testArmv8-DebugUnitTest' 'connectedArmv8-DebugAndroidTest'
 ```
 
-Release AABs are in `app/build/outputs/bundle/armv8-Release/` and `armv8-dotprod-Release/`. Use the general ARMv8 AAB for Play distribution across supported ARM64 devices; the dot-product flavor requires a CPU supporting that instruction set. CI attaches both APK ZIPs and AABs to releases only after merging a PR into master.
+Release AABs are in `app/build/outputs/bundle/armv8-Release/` and `armv8-dotprod-Release/`. Use the general ARMv8 AAB for Play distribution across supported ARM64 devices; the dot-product flavor requires a CPU supporting that instruction set. CI attaches both APK ZIPs to releases only after merging a PR into master. AABs are not built in CI (bundletool's peak heap OOM-killed the runner); build them locally with `./gradlew bundleRelease` when uploading to Play.
 
 Target API and native packaging address the technical migration. Actual Play acceptance is established by uploading the AAB to Play Console, which also checks listing and policy declarations.
 

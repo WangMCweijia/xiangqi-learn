@@ -82,6 +82,8 @@ object RecipeEngine {
                 }
                 else -> {
                     if (items == 0) return@forEachIndexed
+                    // 题量随预算等比缩放：基准表的 items 按 30 分钟给出，不缩放就只是"写在纸上的数字"。
+                    items = (items * scale).toInt().coerceAtLeast(1)
                     if (rate != null && rate > 0.40) {
                         items = (items * 1.5).toInt()
                         reason = "错误率${(rate * 100).toInt()}%，加大题量"
@@ -118,8 +120,8 @@ object RecipeEngine {
 
     fun label(module: StudyModule): String = when (module) {
         StudyModule.MATE -> "杀法"
-        StudyModule.ENDGAME -> "残局"
-        StudyModule.MIDDLEGAME -> "中局"
+        StudyModule.ENDGAME -> "少子力杀法"
+        StudyModule.MIDDLEGAME -> "多子力杀法"
         StudyModule.OPENING -> "开局"
         StudyModule.PLAY -> "实战"
     }

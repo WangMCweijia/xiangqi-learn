@@ -1,20 +1,19 @@
 package com.zfdang.chess.study
 
-import kotlin.math.max
-
 /**
- * 学习进度追踪（纯逻辑，持久化由 StudyStore 负责）。
- *
- * - 模块滚动正确率：窗口 20 题
- * - 错题间隔复习：1/3/7 天（简化 SM-2，全对毕业）
- * - 实战胜率：滚动 10 盘
- * - 防震荡：等级每天最多单向调整一次
+ * 一道错题：题号 + 下次到期日 + 当前复习阶段（0→1 天，1→3 天，2→7 天）。
  */
+data class ReviewItem(
+    val puzzleId: String,
+    val dueDay: Long,
+    val stage: Int = 0,
+)
+
 data class ProgressState(
     /** 各模块最近答题结果（true=对），用于滚动窗口。 */
     val recentAnswers: Map<StudyModule, List<Boolean>> = emptyMap(),
-    /** 错题队列：到期日（epochDay）→ 剩余题数。 */
-    val reviewQueue: Map<Long, Int> = emptyMap(),
+    /** 错题队列：记住题号，复习时才能把原题重新摆出来，而不是只显示一个数字。 */
+    val reviewQueue: List<ReviewItem> = emptyList(),
     /** 实战最近 10 盘（1.0 胜 / 0.5 和 / 0.0 负）。 */
     val recentGames: List<Double> = emptyList(),
     /** 最近一次等级调整的 epochDay 与方向。 */
@@ -33,6 +32,15 @@ data class ProgressState(
 
 object ProgressTracker {
 
+    /**
+     * 学习进度追踪（纯逻辑，持久化由 StudyStore 负责）。
+     *
+     * - 模块滚动正确率：窗口 20 题
+     * - 错题间隔复习：1/3/7 天（简化 SM-2，全对毕业）
+     * - 实战胜率：滚动 10 盘
+     * - 防震荡：等级每天最多单向调整一次
+     */
+
     private const val WINDOW = 20
     private val REVIEW_INTERVALS = longArrayOf(1, 3, 7)
 
@@ -41,30 +49,48 @@ object ProgressTracker {
         module: StudyModule,
         correct: Boolean,
         epochDay: Long,
+        puzzleId: String? = null,
     ): ProgressState {
         val list = (state.recentAnswers[module] ?: emptyList()) + correct
         val trimmed = list.takeLast(WINDOW)
-        val queue = state.reviewQueue.toMutableMap()
-        if (!correct) queue[epochDay + REVIEW_INTERVALS[0]] = (queue[epochDay + REVIEW_INTERVALS[0]] ?: 0) + 1
+        val queue = state.reviewQueue.toMutableList()
+        if (!correct && puzzleId != null) {
+            // 同一题再次做错：重置到第一阶段，避免队列里堆叠同一题号。
+            queue.removeAll { it.puzzleId == puzzleId }
+            queue.add(ReviewItem(puzzleId, epochDay + REVIEW_INTERVALS[0], stage = 0))
+        }
         return state.copy(recentAnswers = state.recentAnswers + (module to trimmed), reviewQueue = queue)
     }
 
-    /** 错题复习完成：毕业或进入下一段间隔。 */
-    fun settleReview(state: ProgressState, epochDay: Long, count: Int, allCorrect: Boolean): ProgressState {
-        val queue = state.reviewQueue.toMutableMap()
-        val remaining = (queue[epochDay] ?: 0) - count
-        if (remaining > 0) queue[epochDay] = remaining else queue.remove(epochDay)
-        if (!allCorrect) {
-            // 未全对 → 按当前所处间隔推入下一段（最短 3 天）。
-            val next = epochDay + max(REVIEW_INTERVALS[1], REVIEW_INTERVALS.last())
-            queue[next] = (queue[next] ?: 0) + count
+    /**
+     * 错题复习完成：逐题结算。
+     * 做对毕业；做错推进到下一段间隔（1→3→7 天，最后一段之后停在 7 天）。
+     * 未出现在 [results] 里的题（中途退出）保持原状，不作废。
+     */
+    fun settleReview(state: ProgressState, epochDay: Long, results: List<Pair<String, Boolean>>): ProgressState {
+        if (results.isEmpty()) return state
+        val queue = state.reviewQueue.toMutableList()
+        for ((puzzleId, correct) in results) {
+            val idx = queue.indexOfFirst { it.puzzleId == puzzleId }
+            if (idx < 0) continue
+            val item = queue[idx]
+            if (correct) {
+                queue.removeAt(idx)
+            } else {
+                val nextStage = (item.stage + 1).coerceAtMost(REVIEW_INTERVALS.size - 1)
+                queue[idx] = item.copy(dueDay = epochDay + REVIEW_INTERVALS[nextStage], stage = nextStage)
+            }
         }
         return state.copy(reviewQueue = queue)
     }
 
     /** 今日到期错题数。 */
     fun dueReviews(state: ProgressState, epochDay: Long): Int =
-        state.reviewQueue.filter { it.key <= epochDay }.values.sum()
+        state.reviewQueue.count { it.dueDay <= epochDay }
+
+    /** 今日到期错题（按到期日排序），用于"错题重做"取题。 */
+    fun dueReviewItems(state: ProgressState, epochDay: Long): List<ReviewItem> =
+        state.reviewQueue.filter { it.dueDay <= epochDay }.sortedBy { it.dueDay }
 
     fun recordGame(state: ProgressState, result: Double): ProgressState =
         state.copy(recentGames = (state.recentGames + result).takeLast(10))

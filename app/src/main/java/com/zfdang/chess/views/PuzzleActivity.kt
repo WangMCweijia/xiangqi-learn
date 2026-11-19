@@ -430,8 +430,9 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     private fun recordToStore(correct: Boolean) {
         if (StudySession.mode != StudySession.Mode.PRACTICE) return
         val store = StudyStore(this)
-        val today = LocalDate.now().toEpochDay().toInt().toLong()
-        val state = ProgressTracker.recordAnswer(store.loadProgress(), StudySession.module, correct, today)
+        val today = LocalDate.now().toEpochDay()
+        // 带上题号：错题本要能记住"哪一道"，而不是只记一个数字。
+        val state = ProgressTracker.recordAnswer(store.loadProgress(), StudySession.module, correct, today, puzzle.id)
         store.saveProgress(state)
     }
 
@@ -539,9 +540,8 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     /**
      * 错题复习消账。
      *
-     * recordAnswer 写错题只往队列里加，从不结算 —— 于是"今日到期错题 N 题"天天涨、
-     * 永远做不完，配方里的复习项就变成一句永远清不掉的废话。
-     * 这里在训练结束时按本次做题结果冲抵今日到期量（全对才毕业，否则推后 7 天）。
+     * 按题号逐题结算：做对的老题从队列毕业，做错的推进到下一段间隔；
+     * 本次没做到的题保持原状。队列里只记题号后，结算才真正对应到"这一道"。
      */
     private fun settleDueReviews() {
         if (StudySession.mode != StudySession.Mode.PRACTICE) return
@@ -550,10 +550,10 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
             val store = StudyStore(this)
             val today = LocalDate.now().toEpochDay()
             var state = store.loadProgress()
-            val due = ProgressTracker.dueReviews(state, today)
-            if (due <= 0) return
-            val settled = minOf(StudySession.results.size, due)
-            state = ProgressTracker.settleReview(state, today, settled, StudySession.results.all { it })
+            if (ProgressTracker.dueReviews(state, today) <= 0) return
+            // puzzles 与 results 按完成顺序一一对应：第 n 个结果就是第 n 道题。
+            val perPuzzle = StudySession.puzzles.zip(StudySession.results).map { (p, ok) -> p.id to ok }
+            state = ProgressTracker.settleReview(state, today, perPuzzle)
             store.saveProgress(state)
         } catch (e: Exception) {
             android.util.Log.w("PuzzleDebug", "settleDueReviews failed", e)

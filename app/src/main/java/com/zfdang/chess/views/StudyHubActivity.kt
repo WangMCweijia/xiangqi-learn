@@ -43,6 +43,7 @@ class StudyHubActivity : AppCompatActivity() {
         findViewById<Button>(R.id.hub_assess).setOnClickListener { startAssessment() }
         findViewById<Button>(R.id.hub_self_claim).setOnClickListener { showSelfClaimDialog() }
         findViewById<Button>(R.id.hub_mate).setOnClickListener { startMatePractice() }
+        findViewById<Button>(R.id.hub_review).setOnClickListener { startReviewPractice() }
         findViewById<Button>(R.id.hub_midgame).setOnClickListener {
             startCategoryPractice(StudyModule.MIDDLEGAME, PuzzleCategory.MIDDLEGAME, 8)
         }
@@ -90,6 +91,9 @@ class StudyHubActivity : AppCompatActivity() {
         val rate = (correct * 100) / total
         val moduleLabel = RecipeEngine.label(StudySession.module)
         val tail = if (lastCalibrationNote.isNotEmpty()) "\n\n$lastCalibrationNote" else ""
+        // 结算回写：把本次实际完成题量记进当日配方，Hub 才能显示 8/8。
+        store.addRecipeDone(LocalDate.now().toEpochDay(), StudySession.module, total)
+        render()
         MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
             .setTitle("$moduleLabel 本次小结")
@@ -137,24 +141,24 @@ class StudyHubActivity : AppCompatActivity() {
         planCard.visibility = LinearLayout.VISIBLE
         levelText.text = "当前等级：${LevelModel.title(level)}（$level 级）$calibrationNote"
 
-        // 每日配方：当日已生成则复用，否则重新计算。
-        // 但等级刚自动校准过时必须重算 —— 否则配方还是旧等级的配比，"动态调整"等于白调。
-        var summary = ""
-        if (store.loadRecipeDay() == today && calibrationNote.isEmpty()) {
-            summary = store.loadRecipeSummary()
-        } else {
-            val state = store.loadProgress()
-            val recipe = RecipeEngine.generate(
-                level = level,
-                budgetMinutes = store.loadBudget(),
-                moduleTiers = store.loadTiers(),
-                errorRates = StudyModule.values().mapNotNull { m -> state.errorRate(m)?.let { m to it } }.toMap(),
-                dueReviewCount = ProgressTracker.dueReviews(state, today),
-            )
-            summary = recipe.summary
-            store.saveRecipe(today, summary)
+        // 每日配方：当日已生成且输入未变则复用，否则重新计算。
+        // 等级刚自动校准过、或预算被改过时必须重算 —— 否则"改预算立即生效"是假的。
+        val budgetMinutes = store.loadBudget()
+        val cached = store.loadRecipe(today)?.takeIf {
+            store.loadRecipeBudget() == budgetMinutes && calibrationNote.isEmpty()
         }
-        findViewById<TextView>(R.id.hub_recipe).text = summary
+        val todayRecipe = cached ?: run {
+            val progress = store.loadProgress()
+            RecipeEngine.generate(
+                level = level,
+                budgetMinutes = budgetMinutes,
+                moduleTiers = store.loadTiers(),
+                errorRates = StudyModule.values().mapNotNull { m -> progress.errorRate(m)?.let { m to it } }.toMap(),
+                dueReviewCount = ProgressTracker.dueReviews(progress, today),
+            ).also { store.saveRecipe(today, it, budgetMinutes) }
+        }
+        // 配方不只是文字：各模块题量取自同一份结构化任务表，训练入口与完成度共用。
+        findViewById<TextView>(R.id.hub_recipe).text = recipeText(todayRecipe, today)
 
         // 训练数据小结：各模块近期正确率 / 实战胜率 / 当前生效的 AI 难度。
         // 这几项原本都是死代码里算出来没人用的数字，现在摆到界面上，用户才看得出"配方在跟着水平变"。
@@ -179,9 +183,36 @@ class StudyHubActivity : AppCompatActivity() {
             tierLine,
         ).joinToString("\n")
 
+        // 错题重做入口：只在有到期错题时出现，显示的是真实题号队列里的数量。
+        val dueCount = ProgressTracker.dueReviews(state, today)
+        findViewById<Button>(R.id.hub_review).apply {
+            visibility = if (dueCount > 0) android.view.View.VISIBLE else android.view.View.GONE
+            text = "错题重做　 →\n今日到期 $dueCount 道，按 1/3/7 天间隔复习"
+        }
+
         // 题库可用性提示。
         findViewById<TextView>(R.id.hub_bank_hint).text =
             if (PuzzleBank.isAvailable(this)) "题库共 ${PuzzleBank.puzzleCount(this)} 题" else "题库尚未生成（流水线构建中）"
+    }
+
+    /** 配方文本：一句话摘要 + 各模块完成度（完成数由训练结束结算回写）。 */
+    private fun recipeText(recipe: DailyRecipe, today: Long): String {
+        val done = store.loadRecipeDone(today)
+        val lines = recipe.tasks.filter { it.items > 0 && it.tier > 0 }.map { task ->
+            val finished = (done[task.module] ?: 0).coerceAtMost(task.items)
+            val unit = if (task.module == StudyModule.PLAY) "盘" else "题"
+            val mark = if (finished >= task.items) "✓" else "·"
+            "$mark ${RecipeEngine.label(task.module)} $finished/${task.items}$unit"
+        }
+        return recipe.summary + if (lines.isEmpty()) "" else "\n" + lines.joinToString("　")
+    }
+
+    /** 当日配方里该模块的题量；没有可用配方时退回默认值。 */
+    private fun recipeItems(module: StudyModule, fallback: Int): Int {
+        val recipe = store.loadRecipe(LocalDate.now().toEpochDay()) ?: return fallback
+        return recipe.tasks
+            .filter { it.module == module && it.tier > 0 && it.items > 0 }
+            .maxOfOrNull { it.items } ?: fallback
     }
 
     // ---------- 测评 ----------
@@ -199,6 +230,32 @@ class StudyHubActivity : AppCompatActivity() {
         }
         StudySession.start(puzzles, StudySession.Mode.ASSESSMENT, StudyModule.MATE)
         pendingOpeningQuestion = true
+        startActivity(Intent(this, PuzzleActivity::class.java))
+    }
+
+    /**
+     * 错题重做：按记录的题号把到期错题原样取出来重练。
+     * 一题做对就从队列毕业，做错则推进到下一段间隔（详见 ProgressTracker.settleReview）。
+     */
+    private fun startReviewPractice() {
+        if (!PuzzleBank.isAvailable(this)) {
+            toast("题库尚未生成，请稍后再试。")
+            return
+        }
+        val today = LocalDate.now().toEpochDay()
+        val due = ProgressTracker.dueReviewItems(store.loadProgress(), today)
+        if (due.isEmpty()) {
+            toast("今天没有到期错题。")
+            render()
+            return
+        }
+        val byId = PuzzleBank.load(this).associateBy { it.id }
+        val puzzles = due.take(20).mapNotNull { byId[it.puzzleId] }
+        if (puzzles.isEmpty()) {
+            toast("到期的错题已不在题库中，已跳过。")
+            return
+        }
+        StudySession.start(puzzles, StudySession.Mode.PRACTICE, StudyModule.MATE)
         startActivity(Intent(this, PuzzleActivity::class.java))
     }
 
@@ -261,7 +318,9 @@ class StudyHubActivity : AppCompatActivity() {
             level <= 6 -> 2 to 4
             else -> 3 to 6
         }
-        val puzzles = PuzzleBank.pickRange(this, minSteps, maxSteps, 10)
+        // 题量取自今日配方（预算改了配方重算，这里自然同步变少）。
+        val count = recipeItems(StudyModule.MATE, 10)
+        val puzzles = PuzzleBank.pickRange(this, minSteps, maxSteps, count)
         if (puzzles.isEmpty()) {
             toast("题库暂无 $minSteps-$maxSteps 步杀题目。")
             return
@@ -271,15 +330,16 @@ class StudyHubActivity : AppCompatActivity() {
     }
 
     /**
-     * 中局 / 残局训练：与杀法共用一套引擎验证过的题库，但按题材筛选（见 PuzzleBank.pickCategory），
-     * 不再为凑模块另编内容 —— 假题比没题更糟。
+     * 多子力 / 少子力杀法训练：题库仍是同一套引擎验证过的杀法题，
+     * 只是按子力数筛选（见 PuzzleBank.pickCategory）—— 名称如实反映内容，不再叫"中局/残局"。
      */
-    private fun startCategoryPractice(module: StudyModule, category: PuzzleCategory, count: Int) {
+    private fun startCategoryPractice(module: StudyModule, category: PuzzleCategory, fallbackCount: Int) {
         if (!PuzzleBank.isAvailable(this)) {
             toast("题库尚未生成，请稍后再试。")
             return
         }
         val level = store.loadLevel().let { if (it == 0) 5 else it }
+        val count = recipeItems(module, fallbackCount)
         val puzzles = PuzzleBank.pickCategory(this, category, count, level)
         if (puzzles.isEmpty()) {
             toast("题库里${RecipeEngine.label(module)}题材的题目还不够，先做杀法训练。")
@@ -294,7 +354,8 @@ class StudyHubActivity : AppCompatActivity() {
      * 内容只放确定度高的布局原则与常见套路，错了不如不教，所以没上"谱招跟走"。
      */
     private fun startOpeningQuiz() {
-        val questions = OpeningQuestions.pickMany(5)
+        val count = recipeItems(StudyModule.OPENING, 5).coerceIn(1, 20)
+        val questions = OpeningQuestions.pickMany(count)
         if (questions.isEmpty()) {
             toast("开局题库为空。")
             return
@@ -307,6 +368,8 @@ class StudyHubActivity : AppCompatActivity() {
                     store.loadProgress(), StudyModule.OPENING, correct >= questions.size - 1, LocalDate.now().toEpochDay(),
                 )
                 store.saveProgress(state)
+                // 结算回写：本组开局题计入当日配方完成度。
+                store.addRecipeDone(LocalDate.now().toEpochDay(), StudyModule.OPENING, questions.size)
                 MaterialAlertDialogBuilder(this)
                     .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
                     .setTitle("开局常识完成")

@@ -18,7 +18,7 @@ data class Puzzle(
     val theme: String,
     val source: String,
 ) {
-    /** 局面子力总数（从 FEN 数出），用于区分中局/残局题材。 */
+    /** 局面子力总数（从 FEN 数出），用于区分多子力/少子力杀法题材。 */
     val pieceCount: Int by lazy { countPieces(fen) }
 
     companion object {
@@ -31,13 +31,13 @@ data class Puzzle(
  * 训练题材。题库只有一套数据（都是引擎验证过的连杀题），
  * 按「子力数 + 连杀步数」切出不同训练侧重，避免为凑模块而编内容：
  * - MATE：不筛，全库随机（基础连杀）
- * - MIDDLEGAME：子力多（≥16）且需要多步入局 —— 中局弃子入局的典型形态
- * - ENDGAME：子力精简（≤10）—— 残局收束、精确计算
+ * - MIDDLEGAME：子力多（≥16）且需要多步入局 —— 多子力杀法
+ * - ENDGAME：子力精简（≤10）—— 少子力杀法
  */
 enum class PuzzleCategory(val label: String) {
     MATE("杀法"),
-    MIDDLEGAME("中局"),
-    ENDGAME("残局"),
+    MIDDLEGAME("多子力杀法"),
+    ENDGAME("少子力杀法"),
 }
 
 /**
@@ -142,9 +142,9 @@ object PuzzleBank {
         val usable = all.filter { it.steps <= MAX_STEPS }
         return when (category) {
             PuzzleCategory.MATE -> usable
-            // 中局：子力多、且需要多步入局（弃子强攻的典型形态）
+            // 多子力杀法：子力多、且需要多步入局
             PuzzleCategory.MIDDLEGAME -> usable.filter { it.pieceCount >= 16 && it.steps >= 4 }
-            // 残局：子力精简，练精确收束
+            // 少子力杀法：子力精简，练精确收束
             PuzzleCategory.ENDGAME -> usable.filter { it.pieceCount <= 10 && it.steps >= 3 }
         }
     }

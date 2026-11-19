@@ -96,6 +96,7 @@ class RecipeEngineTest {
         val recipe = RecipeEngine.generate(7, 15, tiers, emptyMap(), 0)
         val mate = recipe.tasks.first { it.module == StudyModule.MATE }
         assertEquals(3, mate.minutes) // 6 * 0.5
+        assertEquals(4, mate.items) // 8 * 0.5：题量必须跟着预算一起缩
     }
 
     @Test
@@ -128,26 +129,30 @@ class ProgressTrackerTest {
     @Test
     fun `wrong answer schedules review after 1 day`() {
         var state = ProgressState()
-        state = ProgressTracker.recordAnswer(state, StudyModule.ENDGAME, false, 100)
+        state = ProgressTracker.recordAnswer(state, StudyModule.ENDGAME, false, 100, "mate-0001")
         assertEquals(0, ProgressTracker.dueReviews(state, 100))
         assertEquals(1, ProgressTracker.dueReviews(state, 101))
+        assertEquals("mate-0001", state.reviewQueue.single().puzzleId) // 记住的是题号
     }
 
     @Test
     fun `settle review graduates when all correct`() {
         var state = ProgressState()
-        state = ProgressTracker.recordAnswer(state, StudyModule.ENDGAME, false, 100)
-        state = ProgressTracker.settleReview(state, 101, 1, allCorrect = true)
+        state = ProgressTracker.recordAnswer(state, StudyModule.ENDGAME, false, 100, "mate-0001")
+        state = ProgressTracker.settleReview(state, 101, listOf("mate-0001" to true))
         assertEquals(0, ProgressTracker.dueReviews(state, 101))
     }
 
     @Test
     fun `settle review reschedules when not all correct`() {
         var state = ProgressState()
-        state = ProgressTracker.recordAnswer(state, StudyModule.ENDGAME, false, 100)
-        state = ProgressTracker.settleReview(state, 101, 1, allCorrect = false)
+        state = ProgressTracker.recordAnswer(state, StudyModule.ENDGAME, false, 100, "mate-0001")
+        state = ProgressTracker.settleReview(state, 101, listOf("mate-0001" to false))
         assertEquals(0, ProgressTracker.dueReviews(state, 101))
-        assertEquals(1, ProgressTracker.dueReviews(state, 108)) // 101 + 7
+        assertEquals(1, ProgressTracker.dueReviews(state, 104)) // 101 + 3：进入第二段间隔
+        // 再错一次进入第三段（+7 天），不再无限后推
+        state = ProgressTracker.settleReview(state, 104, listOf("mate-0001" to false))
+        assertEquals(1, ProgressTracker.dueReviews(state, 111))
     }
 
     @Test

@@ -55,9 +55,55 @@ class StudyStore(context: Context) {
 
     /** 生成配方的日期（epochDay），用于每日只生成一次缓存。 */
     fun loadRecipeDay(): Long = prefs.getLong(KEY_RECIPE_DAY, -1)
-    fun loadRecipeSummary(): String = prefs.getString(KEY_RECIPE_SUMMARY, "") ?: ""
-    fun saveRecipe(epochDay: Long, summary: String) {
-        prefs.edit().putLong(KEY_RECIPE_DAY, epochDay).putString(KEY_RECIPE_SUMMARY, summary).apply()
+
+    /** 生成该配方时使用的预算；预算改动后当日缓存必须失效。 */
+    fun loadRecipeBudget(): Int = prefs.getInt(KEY_RECIPE_BUDGET, -1)
+
+    /** 读取整份结构化配方（含各模块题量），日期不匹配或解析失败返回 null。 */
+    fun loadRecipe(epochDay: Long): DailyRecipe? {
+        if (loadRecipeDay() != epochDay) return null
+        val json = prefs.getString(KEY_RECIPE_JSON, null) ?: return null
+        return try {
+            RecipeJson.fromJson(JSONObject(json))
+        } catch (e: Exception) {
+            null // 旧版本或损坏数据：当作没有缓存，重新生成即可
+        }
+    }
+
+    fun saveRecipe(epochDay: Long, recipe: DailyRecipe, budgetMinutes: Int) {
+        prefs.edit()
+            .putLong(KEY_RECIPE_DAY, epochDay)
+            .putString(KEY_RECIPE_JSON, RecipeJson.toJson(recipe).toString())
+            .putInt(KEY_RECIPE_BUDGET, budgetMinutes)
+            .apply()
+    }
+
+    /** 当日各模块已完成的题量（结算回写，用于 Hub 显示 8/8）。 */
+    fun loadRecipeDone(epochDay: Long): Map<StudyModule, Int> {
+        if (prefs.getLong(KEY_RECIPE_DONE_DAY, -1) != epochDay) return emptyMap()
+        val json = prefs.getString(KEY_RECIPE_DONE, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(json)
+            val result = mutableMapOf<StudyModule, Int>()
+            for (m in StudyModule.values()) {
+                if (obj.has(m.name)) result[m] = obj.getInt(m.name)
+            }
+            result
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun addRecipeDone(epochDay: Long, module: StudyModule, count: Int) {
+        if (count <= 0) return
+        val current = loadRecipeDone(epochDay).toMutableMap()
+        current[module] = (current[module] ?: 0) + count
+        val obj = JSONObject()
+        for ((m, n) in current) obj.put(m.name, n)
+        prefs.edit()
+            .putLong(KEY_RECIPE_DONE_DAY, epochDay)
+            .putString(KEY_RECIPE_DONE, obj.toString())
+            .apply()
     }
 
     private companion object {
@@ -66,13 +112,15 @@ class StudyStore(context: Context) {
         const val KEY_TIERS = "tiers"
         const val KEY_BUDGET = "budget"
         const val KEY_RECIPE_DAY = "recipe_day"
-        const val KEY_RECIPE_SUMMARY = "recipe_summary"
+        const val KEY_RECIPE_BUDGET = "recipe_budget"
+        const val KEY_RECIPE_JSON = "recipe_json"
+        const val KEY_RECIPE_DONE_DAY = "recipe_done_day"
+        const val KEY_RECIPE_DONE = "recipe_done"
     }
 }
 
 /** ProgressState 的 JSON 编解码（纯函数，可单测）。 */
 object ProgressJson {
-
     fun toJson(state: ProgressState): JSONObject {
         val obj = JSONObject()
         val answers = JSONObject()
@@ -82,9 +130,15 @@ object ProgressJson {
             answers.put(m.name, arr)
         }
         obj.put("answers", answers)
-        val queue = JSONObject()
-        for ((day, n) in state.reviewQueue) queue.put(day.toString(), n)
-        obj.put("queue", queue)
+        val queue = org.json.JSONArray()
+        for (item in state.reviewQueue) {
+            val entry = JSONObject()
+            entry.put("id", item.puzzleId)
+            entry.put("due", item.dueDay)
+            entry.put("stage", item.stage)
+            queue.put(entry)
+        }
+        obj.put("review", queue)
         val games = org.json.JSONArray()
         for (v in state.recentGames) games.put(v)
         obj.put("games", games)
@@ -102,9 +156,22 @@ object ProgressJson {
                 answers[m] = (0 until arr.length()).map { arr.getInt(it) == 1 }
             }
         }
-        val queue = mutableMapOf<Long, Int>()
-        val queueObj = obj.optJSONObject("queue") ?: JSONObject()
-        for (key in queueObj.keys()) queue[key.toLong()] = queueObj.getInt(key)
+        val queue = mutableListOf<ReviewItem>()
+        val queueArr = obj.optJSONArray("review")
+        if (queueArr != null) {
+            for (i in 0 until queueArr.length()) {
+                val entry = queueArr.optJSONObject(i) ?: continue
+                val id = entry.optString("id", "")
+                if (id.isEmpty()) continue
+                queue.add(
+                    ReviewItem(
+                        puzzleId = id,
+                        dueDay = entry.optLong("due", 0),
+                        stage = entry.optInt("stage", 0),
+                    )
+                )
+            }
+        } // 旧版 "queue" 只存数量不存题号，无法还原，直接丢弃
         val games = mutableListOf<Double>()
         val gamesArr = obj.optJSONArray("games") ?: org.json.JSONArray()
         for (i in 0 until gamesArr.length()) games.add(gamesArr.getDouble(i))
@@ -114,6 +181,55 @@ object ProgressJson {
             recentGames = games,
             lastLevelChangeDay = obj.optLong("lastLevelChangeDay", -1),
             lastLevelChangeDir = obj.optInt("lastLevelChangeDir", 0),
+        )
+    }
+}
+
+/** DailyRecipe 的 JSON 编解码：落盘完整任务表，训练入口才能按配方题量执行。 */
+object RecipeJson {
+
+    fun toJson(recipe: DailyRecipe): JSONObject {
+        val obj = JSONObject()
+        obj.put("level", recipe.level)
+        obj.put("summary", recipe.summary)
+        val tasks = org.json.JSONArray()
+        for (task in recipe.tasks) {
+            val item = JSONObject()
+            item.put("module", task.module.name)
+            item.put("minutes", task.minutes)
+            item.put("items", task.items)
+            item.put("tier", task.tier)
+            item.put("reason", task.reason)
+            tasks.put(item)
+        }
+        obj.put("tasks", tasks)
+        return obj
+    }
+
+    fun fromJson(obj: JSONObject): DailyRecipe {
+        val tasks = mutableListOf<StudyTask>()
+        val arr = obj.optJSONArray("tasks") ?: org.json.JSONArray()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val module = try {
+                StudyModule.valueOf(item.optString("module"))
+            } catch (e: IllegalArgumentException) {
+                continue // 枚举值变更时跳过旧任务，不让整份配方失效
+            }
+            tasks.add(
+                StudyTask(
+                    module = module,
+                    minutes = item.optInt("minutes", 0),
+                    items = item.optInt("items", 0),
+                    tier = item.optInt("tier", 1),
+                    reason = item.optString("reason", ""),
+                )
+            )
+        }
+        return DailyRecipe(
+            tasks = tasks,
+            level = obj.optInt("level", 0),
+            summary = obj.optString("summary", ""),
         )
     }
 }
