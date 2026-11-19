@@ -20,12 +20,13 @@ class WeakPlayTest {
 
     @Test
     fun `tier mapping from study level`() {
+        // 整体比旧映射低一档：会做五步杀不等于实战棋力，5 级仍给入门
         assertEquals(AiTier.NEWBIE, AiTier.fromStudyLevel(1))
-        assertEquals(AiTier.EASY, AiTier.fromStudyLevel(3))
-        assertEquals(AiTier.NORMAL, AiTier.fromStudyLevel(5))
-        assertEquals(AiTier.MEDIUM, AiTier.fromStudyLevel(7))
-        assertEquals(AiTier.HARD, AiTier.fromStudyLevel(8))
-        assertEquals(AiTier.EXPERT, AiTier.fromStudyLevel(9))
+        assertEquals(AiTier.NEWBIE, AiTier.fromStudyLevel(3))
+        assertEquals(AiTier.EASY, AiTier.fromStudyLevel(5))
+        assertEquals(AiTier.NORMAL, AiTier.fromStudyLevel(7))
+        assertEquals(AiTier.MEDIUM, AiTier.fromStudyLevel(8))
+        assertEquals(AiTier.HARD, AiTier.fromStudyLevel(9))
     }
 
     @Test

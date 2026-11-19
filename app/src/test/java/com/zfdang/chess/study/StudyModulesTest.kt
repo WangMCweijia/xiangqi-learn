@@ -140,7 +140,8 @@ class StudyModulesTest {
         state = ProgressTracker.recordAnswer(state, StudyModule.MATE, false, 100, "mate-a")
         state = ProgressTracker.recordAnswer(state, StudyModule.MATE, false, 100, "mate-b")
         state = ProgressTracker.recordAnswer(state, StudyModule.MATE, false, 101, "mate-a")
-        state = ProgressTracker.recordAnswer(state, StudyModule.MATE, true, 102, "mate-a")
+        // 复习队列里做对才毕业；普通练习做对不动队列
+        state = ProgressTracker.settleReview(state, 102, listOf("mate-a" to true))
 
         // 队列里做对就毕业，但长期账本不清零
         assertTrue(state.reviewQueue.none { it.puzzleId == "mate-a" })
