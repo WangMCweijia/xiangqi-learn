@@ -272,7 +272,7 @@ object ProgressJson {
             daily.put(entry)
         }
         obj.put("daily", daily)
-        val games = org.json.JSONArray()
+        val gameRecords = org.json.JSONArray()
         for (record in state.gameRecords) {
             val entry = JSONObject()
             entry.put("day", record.day)
@@ -289,9 +289,9 @@ object ProgressJson {
             entry.put("blunders", record.blunders)
             entry.put("missedMate", record.missedMate)
             entry.put("conversion", record.conversionFailure)
-            games.put(entry)
+            gameRecords.put(entry)
         }
-        obj.put("gameRecords", games)
+        obj.put("gameRecords", gameRecords)
         obj.put("lastLevelChangeDay", state.lastLevelChangeDay)
         obj.put("lastLevelChangeDir", state.lastLevelChangeDir)
         return obj
