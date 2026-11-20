@@ -104,7 +104,7 @@ class DailyTrainingActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.daily_recipe).text = recipeText(todayRecipe, today)
         orderModuleCards(todayRecipe)
-        applyModuleLocks(level)
+        applyModuleLocks(level, todayRecipe)
 
         // 四维之外再给一行实战对手说明：难度只来自 AI 强度，不让子、不让先。
         val winRate = progress.winRateLast10()
@@ -130,8 +130,11 @@ class DailyTrainingActivity : AppCompatActivity() {
         return "实战对手：${tier.label}（深度 ${tier.depth}），约等于 $approx 级　不含让子/让先"
     }
 
-    /** 模块解锁：未到对应阶段的模块置灰并写明解锁条件，避免点进去练不到东西。 */
-    private fun applyModuleLocks(level: Int) {
+    /**
+     * 模块解锁与今日完成度：状态直接写在每张卡片上，
+     * 不用回顶部配方里找勾——完成的写「已完成 · 可加练」，没完成的写「已完成 x/y 题」。
+     */
+    private fun applyModuleLocks(level: Int, recipe: DailyRecipe? = null) {
         val buttons = mapOf(
             StudyModule.MATE to R.id.daily_mate,
             StudyModule.ENDGAME to R.id.daily_endgame,
@@ -146,13 +149,32 @@ class DailyTrainingActivity : AppCompatActivity() {
             StudyModule.OPENING to "开局常识　 →\n布局原则与常见套路，避免开局吃亏",
             StudyModule.PLAY to "实战对弈　 →\n人机对局，按水平适配难度",
         )
+        val done = store.loadRecipeDone(LocalDate.now().toEpochDay())
         for ((module, id) in buttons) {
             val unlock = Curriculum.unlock(module, level)
+            val status = when {
+                !unlock.unlocked -> "\n未解锁：${unlock.reason}"
+                else -> {
+                    val task = recipe?.tasks?.firstOrNull {
+                        it.module == module && it.tier > 0 && it.items > 0
+                    }
+                    if (task == null) {
+                        "\n今日未安排 · 可加练"
+                    } else {
+                        val finished = (done[module] ?: 0).coerceAtMost(task.items)
+                        if (finished >= task.items) {
+                            "\n已完成 · 可加练"
+                        } else {
+                            val unit = if (module == StudyModule.PLAY) "盘" else "题"
+                            "\n已完成 $finished/${task.items}$unit"
+                        }
+                    }
+                }
+            }
             findViewById<Button>(id).apply {
                 isEnabled = unlock.unlocked
                 alpha = if (unlock.unlocked) 1f else 0.5f
-                text = labels.getValue(module) +
-                    if (unlock.unlocked) "" else "\n未解锁：${unlock.reason}"
+                text = labels.getValue(module) + status
             }
         }
     }

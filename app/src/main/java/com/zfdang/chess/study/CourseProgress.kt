@@ -129,15 +129,15 @@ object CourseProgress {
         LevelState.MAX_LEVEL -> "已是最高等级"
     }
 
-    /** 技能状态一句话（课程页每行）。 */
+    /** 技能状态一句话（课程页每行）：卡片上直接写完成度，不用回顶部看汇总。 */
     fun skillStatusText(status: SkillStatus): String {
         val pct = status.accuracy?.let { " · 正确率 ${(it * 100).toInt()}%" } ?: ""
         val base = if (status.mastered) {
-            "已达标"
-        } else if (status.answered > 0) {
-            "近 ${status.answered} 题 $pct"
+            "已完成 · 可加练"
         } else {
-            "未开始"
+            val days = (status.log?.days?.size ?: 0).coerceAtMost(SkillMastery.MIN_DAYS)
+            "未完成 · 已完成 ${status.answered}/${SkillMastery.WINDOW} 题" +
+                if (status.answered > 0) "$pct · 练习日 $days/${SkillMastery.MIN_DAYS}" else ""
         }
         val bank = when {
             status.skill.domain == SkillDomain.OPENING -> " · 开局常识 ${status.available} 道"
