@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>棋迹 · App 图标方案</title>
+<style>
+  :root{
+    --bg:#100E0C; --panel:#1A1714; --panel2:#211D19;
+    --ink:#F2E9DA; --muted:#A79A87; --line:#332C25;
+    --red:#C0392B; --red2:#E05243; --gold:#C9A063; --green:#11503F;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:
+      radial-gradient(1200px 700px at 20% -10%, #241C15 0%, transparent 60%),
+      radial-gradient(900px 600px at 100% 0%, #1B2A24 0%, transparent 55%),
+      var(--bg);
+    color:var(--ink);
+    font-family:"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    line-height:1.7;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:56px 28px 80px}
+  .eyebrow{letter-spacing:.32em;font-size:12px;color:var(--gold);text-transform:uppercase}
+  h1{
+    font-family:"Noto Serif CJK SC","Songti SC","SimSun",serif;
+    font-size:64px;line-height:1.1;margin:14px 0 10px;font-weight:700;
+  }
+  h1 .dot{color:var(--red2)}
+  .lede{font-size:17px;color:var(--muted);max-width:760px;margin:0 0 8px}
+  .meaning{display:flex;gap:18px;flex-wrap:wrap;margin:26px 0 44px}
+  .meaning div{
+    flex:1 1 240px;background:linear-gradient(180deg,var(--panel2),var(--panel));
+    border:1px solid var(--line);border-radius:16px;padding:18px 20px;
+  }
+  .meaning b{font-family:"Noto Serif CJK SC",serif;font-size:22px;display:block;margin-bottom:4px}
+  .meaning span{color:var(--muted);font-size:14px}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:22px}
+  .card{
+    background:linear-gradient(180deg,#1D1915,#171411);
+    border:1px solid var(--line);border-radius:22px;padding:22px;
+    display:flex;flex-direction:column;gap:16px;
+    box-shadow:0 24px 60px rgba(0,0,0,.35);
+  }
+  .card.primary{border-color:#5A4630;box-shadow:0 0 0 1px rgba(201,160,99,.25),0 24px 70px rgba(0,0,0,.45)}
+  .top{display:flex;gap:18px;align-items:center}
+  .icon{
+    width:150px;height:150px;flex:0 0 150px;border-radius:34px;overflow:hidden;
+    border:1px solid rgba(255,255,255,.10);
+    box-shadow:0 14px 30px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.04);
+  }
+  .icon img{width:100%;height:100%;object-fit:cover;display:block}
+  .meta .no{font-size:12px;letter-spacing:.18em;color:var(--gold)}
+  .meta h2{font-family:"Noto Serif CJK SC",serif;font-size:24px;margin:4px 0 2px}
+  .meta .kw{color:var(--muted);font-size:13px}
+  .badge{
+    display:inline-block;margin-top:8px;font-size:12px;color:#F6E7C8;
+    background:rgba(192,57,43,.18);border:1px solid rgba(224,82,67,.4);
+    padding:3px 10px;border-radius:999px;
+  }
+  .desc{font-size:14.5px;color:#D9CDBB;margin:0}
+  .facts{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:13px}
+  .facts div{background:#14110E;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .facts b{display:block;font-size:11px;letter-spacing:.12em;color:var(--muted);font-weight:600;margin-bottom:4px}
+  .pal{display:flex;gap:8px;align-items:center}
+  .pal i{width:22px;height:22px;border-radius:50%;border:1px solid rgba(255,255,255,.18);display:block}
+  .pal code{font-size:11px;color:var(--muted);letter-spacing:.06em}
+  .sizes{display:flex;gap:14px;align-items:flex-end;padding-top:6px;border-top:1px dashed var(--line)}
+  .sizes img{border-radius:22%;display:block;border:1px solid rgba(255,255,255,.10)}
+  .sizes .s48 img{width:48px;height:48px}
+  .sizes .s72 img{width:72px;height:72px}
+  .sizes span{font-size:11px;color:var(--muted);display:block;text-align:center;margin-top:4px}
+
+  .strip{margin-top:52px;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:26px}
+  .strip h3{font-family:"Noto Serif CJK SC",serif;font-size:22px;margin:0 0 18px}
+  .row{display:flex;gap:26px;flex-wrap:wrap}
+  .row figure{margin:0;text-align:center}
+  .row img{border-radius:22%;border:1px solid rgba(255,255,255,.10);display:block}
+  .row figcaption{font-size:11px;color:var(--muted);margin-top:6px}
+  .rec{margin-top:30px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .rec div{background:#14110E;border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:14px;color:#D9CDBB}
+  .rec b{color:var(--ink)}
+  .foot{margin-top:34px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">App Icon Proposals · 2026</div>
+  <h1>棋迹<span class="dot">。</span></h1>
+  <p class="lede">中国象棋 · 九级课程 · 战术与残局题库 · AI 对弈复盘。图标要同时说清三件事：这是象棋、这是一步棋留下的痕迹、这是一款陪你变强的训练工具。</p>
+
+  <div class="meaning">
+    <div><b>棋 + 迹</b><span>棋盘上的每一步都会留下轨迹，练过的每一题也算数。</span></div>
+    <div><b>谐音「奇迹」</b><span>复盘里那步没想到的妙手，就是奇迹发生的地方。</span></div>
+    <div><b>产品气质</b><span>东方、克制、可长期使用；不做花哨的游戏图标。</span></div>
+  </div>
+
+  <div class="grid">
+
+    <article class="card primary">
+      <div class="top">
+        <div class="icon"><img src="03-grid-trail.png" alt="棋路方案" /></div>
+        <div class="meta">
+          <div class="no">NO.03</div>
+          <h2>棋路</h2>
+          <div class="kw">极简 / 轨迹 / 可缩放</div>
+          <span class="badge">推荐主图标</span>
+        </div>
+      </div>
+      <p class="desc">一条等距圆点从棋盘左下折向红子，正是「迹」的字面：走过的路。网格、棋子、轨迹三元素都在，没有一处多余。深松绿配朱红，安静但记得住。</p>
+      <div class="facts">
+        <div><b>小尺寸</b>1024 → 48px 结构不散，红盘与圆点对比足够</div>
+        <div><b>适合</b>launcher 主图标；可另出单色通知栏版</div>
+      </div>
+      <div class="pal">
+        <i style="background:#0A3D31"></i><i style="background:#12624B"></i><i style="background:#C2332A"></i><i style="background:#EFE3C7"></i>
+        <code>#0A3D31 · #12624B · #C2332A · #EFE3C7</code>
+      </div>
+      <div class="sizes">
+        <div class="s48"><img src="03-grid-trail.png" alt="" /><span>48 px</span></div>
+        <div class="s72"><img src="03-grid-trail.png" alt="" /><span>72 px</span></div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="top">
+        <div class="icon"><img src="05-seal-qi.png" alt="印章方案" /></div>
+        <div class="meta">
+          <div class="no">NO.05</div>
+          <h2>印章 · 棋</h2>
+          <div class="kw">印记 / 国风 / 强符号</div>
+          <span class="badge">辨识度最高</span>
+        </div>
+      </div>
+      <p class="desc">朱红印章加宋体「棋」。印章本身就是「迹」的载体——落款留印，一局棋结束也要落子留痕。单字在图标尺寸下最稳，边缘做残破，避免像模板章。</p>
+      <div class="facts">
+        <div><b>小尺寸</b>单字识别度最高，48px 依旧清晰</div>
+        <div><b>适合</b>主图标备选、品牌头像、启动页印章动画</div>
+      </div>
+      <div class="pal">
+        <i style="background:#15100E"></i><i style="background:#A62F24"></i><i style="background:#F3E5CB"></i>
+        <code>#15100E · #A62F24 · #F3E5CB</code>
+      </div>
+      <div class="sizes">
+        <div class="s48"><img src="05-seal-qi.png" alt="" /><span>48 px</span></div>
+        <div class="s72"><img src="05-seal-qi.png" alt="" /><span>72 px</span></div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="top">
+        <div class="icon"><img src="01-ink-trace.png" alt="墨迹方案" /></div>
+        <div class="meta">
+          <div class="no">NO.01</div>
+          <h2>墨迹棋路</h2>
+          <div class="kw">写意 / 东方 / 落子成迹</div>
+        </div>
+      </div>
+      <p class="desc">一笔墨迹从左上扫来，在棋盘格里收束成一枚红子——把「落子」的瞬间和「留痕」的笔意合成一个动作。金色网格只做暗示，不让图标变成棋盘缩略图。</p>
+      <div class="facts">
+        <div><b>小尺寸</b>笔触 + 红点结构清楚，48px 仍可辨</div>
+        <div><b>适合</b>启动页、宣传主视觉、浅色底版本</div>
+      </div>
+      <div class="pal">
+        <i style="background:#17130F"></i><i style="background:#C0392B"></i><i style="background:#C9A063"></i><i style="background:#F1E2C4"></i>
+        <code>#17130F · #C0392B · #C9A063 · #F1E2C4</code>
+      </div>
+      <div class="sizes">
+        <div class="s48"><img src="01-ink-trace.png" alt="" /><span>48 px</span></div>
+        <div class="s72"><img src="01-ink-trace.png" alt="" /><span>72 px</span></div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="top">
+        <div class="icon"><img src="02-miracle-drop.png" alt="落子奇迹方案" /></div>
+        <div class="meta">
+          <div class="no">NO.02</div>
+          <h2>落子 · 奇迹</h2>
+          <div class="kw">高光 / 关键时刻 / 谐音</div>
+        </div>
+      </div>
+      <p class="desc">棋子落盘激起金色涟漪，直接呼应「棋迹」的谐音「奇迹」——指复盘里那步没想到的妙手。强调产品最想给人的那一刻：原来还能这样走。</p>
+      <div class="facts">
+        <div><b>小尺寸</b>立体光影在 48px 会糊，不建议做 launcher</div>
+        <div><b>适合</b>商店首图、更新弹窗、启动页</div>
+      </div>
+      <div class="pal">
+        <i style="background:#0C2B25"></i><i style="background:#7E1D18"></i><i style="background:#C9A063"></i>
+        <code>#0C2B25 · #7E1D18 · #C9A063</code>
+      </div>
+      <div class="sizes">
+        <div class="s48"><img src="02-miracle-drop.png" alt="" /><span>48 px</span></div>
+        <div class="s72"><img src="02-miracle-drop.png" alt="" /><span>72 px</span></div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="top">
+        <div class="icon"><img src="04-wood-classic.png" alt="木纹经典方案" /></div>
+        <div class="meta">
+          <div class="no">NO.04</div>
+          <h2>木纹经典</h2>
+          <div class="kw">实物 / 手感 / 传统</div>
+        </div>
+      </div>
+      <p class="desc">真实木纹与漆面红子，传达「坐下来认真下一盘」的气质。棋盘上保留旧漆痕迹——那些擦不掉的印记，也是「迹」。温暖、可信、有手感。</p>
+      <div class="facts">
+        <div><b>小尺寸</b>摄影细节在 48px 丢失，桌面图标会显脏</div>
+        <div><b>适合</b>商店截图、关于页、实体周边</div>
+      </div>
+      <div class="pal">
+        <i style="background:#6B4226"></i><i style="background:#8E2A22"></i><i style="background:#F0E2C4"></i>
+        <code>#6B4226 · #8E2A22 · #F0E2C4</code>
+      </div>
+      <div class="sizes">
+        <div class="s48"><img src="04-wood-classic.png" alt="" /><span>48 px</span></div>
+        <div class="s72"><img src="04-wood-classic.png" alt="" /><span>72 px</span></div>
+      </div>
+    </article>
+
+  </div>
+
+  <section class="strip">
+    <h3>横向对比 · 同一行看辨识度</h3>
+    <div class="row">
+      <figure><img src="03-grid-trail.png" width="96" height="96" alt="" /><figcaption>03 棋路</figcaption></figure>
+      <figure><img src="05-seal-qi.png" width="96" height="96" alt="" /><figcaption>05 印章</figcaption></figure>
+      <figure><img src="01-ink-trace.png" width="96" height="96" alt="" /><figcaption>01 墨迹</figcaption></figure>
+      <figure><img src="02-miracle-drop.png" width="96" height="96" alt="" /><figcaption>02 落子</figcaption></figure>
+      <figure><img src="04-wood-classic.png" width="96" height="96" alt="" /><figcaption>04 木纹</figcaption></figure>
+    </div>
+
+    <div class="rec">
+      <div><b>主图标</b>：03「棋路」最稳，结构简单、缩到 48px 不散；想要更强的国风符号就选 05「印章」。</div>
+      <div><b>品牌视觉</b>：01「墨迹棋路」负责气质，05 印章负责落款，两者可以成套使用。</div>
+      <div><b>商店与启动</b>：02「落子·奇迹」讲故事，04「木纹经典」讲手感，用在截图和关于页。</div>
+    </div>
+  </section>
+
+  <div class="foot">图片来源：AI 生成底稿（01/02/04）+ 矢量重绘（03/05）。确定方案后，我可以直接产出 Android 自适应图标（前景层 / 背景层 / 单色层）与各密度 mipmap，并把应用名改为「棋迹」。</div>
+</div>
+</body>
+</html>
