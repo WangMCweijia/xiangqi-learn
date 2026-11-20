@@ -169,7 +169,11 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         val theme = if (p.theme.isNotBlank()) " · ${p.theme}" else ""
         val moduleLabel = RecipeEngine.label(StudySession.module)
         titleView.text = "$moduleLabel · 第 $idx/$total 题 · ${p.steps} 步杀$theme"
-        statusView.text = "红先，找出正解着法完成连杀"
+        statusView.text = if (p.theme == PuzzleBank.GAME_FRAGMENT_THEME && p.source.isNotBlank()) {
+            "红先，找出实战中的入局着法（${p.source}）"
+        } else {
+            "红先，找出正解着法完成连杀"
+        }
         controller.startFENGame(p.fen)
         android.util.Log.d(
             "PuzzleDebug",

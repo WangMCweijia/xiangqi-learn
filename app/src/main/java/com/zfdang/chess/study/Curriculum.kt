@@ -36,6 +36,8 @@ data class BankTag(
     val category: PuzzleCategory? = null,
     /** 中局战术主题（Puzzle.motifs 里的值），null = 不按主题筛。 */
     val motif: String? = null,
+    /** 题目题材（Puzzle.theme），null = 不按题材筛。名局片段用这个筛。 */
+    val theme: String? = null,
 ) {
     fun matches(puzzle: Puzzle): Boolean = SkillTags.byRule(this, puzzle)
 }
@@ -108,7 +110,8 @@ object SkillTags {
         if (tag == null) return false
         return puzzle.steps in tag.minSteps..tag.maxSteps &&
             (tag.category == null || PuzzleBank.filterCategory(listOf(puzzle), tag.category).isNotEmpty()) &&
-            (tag.motif == null || tag.motif in puzzle.motifs)
+            (tag.motif == null || tag.motif in puzzle.motifs) &&
+            (tag.theme == null || puzzle.theme == tag.theme)
     }
 }
 
@@ -162,8 +165,9 @@ object Curriculum {
         maxSteps: Int? = null,
         category: PuzzleCategory? = null,
         motif: String? = null,
+        theme: String? = null,
     ): CourseSkill {
-        val tag = if (minSteps == null && maxSteps == null && category == null && motif == null) {
+        val tag = if (minSteps == null && maxSteps == null && category == null && motif == null && theme == null) {
             null
         } else {
             BankTag(
@@ -171,6 +175,7 @@ object Curriculum {
                 maxSteps = maxSteps ?: PuzzleBank.MAX_STEPS,
                 category = category,
                 motif = motif,
+                theme = theme,
             )
         }
         return CourseSkill("$id", name, domain, goal, tag)
@@ -182,8 +187,16 @@ object Curriculum {
     private fun theory(id: String, name: String, goal: String): CourseSkill =
         CourseSkill(id, name, SkillDomain.THEORY, goal, bank = null)
 
-    private fun replay(id: String, name: String, goal: String): CourseSkill =
-        CourseSkill(id, name, SkillDomain.REPLAY, goal, bank = null)
+    private fun replay(id: String, name: String, goal: String, minSteps: Int, maxSteps: Int): CourseSkill =
+        skill(
+            id,
+            SkillDomain.REPLAY,
+            name,
+            goal,
+            minSteps,
+            maxSteps,
+            theme = PuzzleBank.GAME_FRAGMENT_THEME,
+        )
 
     /** index = level - 1。 */
     private val TABLE: List<CourseLevel> = listOf(
@@ -228,10 +241,10 @@ object Curriculum {
             5, CurriculumStage.ELEMENTARY, "四步杀入门，布局开始有定式。",
             listOf(
                 skill("mate-5", SkillDomain.MATE, "三步杀巩固 + 四步杀入门", "三步步熟，四步题先求看清主线。", 3, 4),
-                skill("endgame-5", SkillDomain.ENDGAME, "车兵对车士", "实用残局里最常见的胜负分界。", 7, 8, PuzzleCategory.ENDGAME),
+                skill("endgame-5", SkillDomain.ENDGAME, "车兵收宫", "少子力下用车兵把王逼到角落。", 7, 8, PuzzleCategory.ENDGAME),
                 skill("tactics-3", SkillDomain.TACTICS, "兑子", "先兑掉最碍事的防守子，再按原计划入局。", 5, 6, motif = TacticMotifs.EXCHANGE),
                 opening("opening-system", "常见布局定式", "中炮、仙人指路各记一套完整阵型。"),
-                replay("replay-1", "短局赏析", "看高手如何在 20 回合内收掉一局。"),
+                replay("replay-1", "名局片段·短杀", "看真实对局里的入局手段，一题一问。", 1, 2),
             ),
         ),
         CourseLevel(
@@ -241,7 +254,7 @@ object Curriculum {
                 skill("endgame-6", SkillDomain.ENDGAME, "马炮残局收束", "子力更少，靠位置和次序取胜。", 6, 8, PuzzleCategory.ENDGAME),
                 skill("tactics-4", SkillDomain.TACTICS, "先弃后取", "敢送一个大子把防守引开，再用连杀收回来。", 4, 7, motif = TacticMotifs.SACRIFICE),
                 opening("opening-plan", "布局选择与计划", "不只记着法，还要知道布局后的计划。"),
-                replay("replay-2", "名局片段", "拆解名局的关键转折点。"),
+                replay("replay-2", "名局片段·两三步", "从实战终局往前两三步，找到收杀的那一手。", 2, 3),
             ),
         ),
         CourseLevel(
@@ -251,7 +264,7 @@ object Curriculum {
                 skill("endgame-7", SkillDomain.ENDGAME, "车马冷着收束", "车马配合的隐蔽杀法。", 7, 9, PuzzleCategory.ENDGAME),
                 skill("tactics-5", SkillDomain.TACTICS, "顿挫", "该快的时候先等一手，逼对方自己把路堵死。", 5, 7, motif = TacticMotifs.TEMPO),
                 opening("opening-deepen", "布局体系深化", "把一套布局的变化记到能自主应对。"),
-                replay("replay-3", "完整对局复盘", "从开局到残局，看一盘棋的完整逻辑。"),
+                replay("replay-3", "名局片段·三步杀", "真实对局的三步收杀，一题一问。", 3, 3),
             ),
         ),
         CourseLevel(
@@ -261,7 +274,7 @@ object Curriculum {
                 skill("endgame-8", SkillDomain.ENDGAME, "复杂残局收束", "优势如何简化成必胜残局。", 8, 10, PuzzleCategory.ENDGAME),
                 skill("tactics-6", SkillDomain.TACTICS, "腾挪", "先把子挪到关键点，为下一手的杀线让位或占位。", 6, 10, motif = TacticMotifs.MANEUVER),
                 opening("opening-trap", "布局飞刀与陷阱", "知道常见陷阱，也知道怎么避免中招。"),
-                replay("replay-4", "大师对局", "跟着大师的选择，理解每一手的理由。"),
+                replay("replay-4", "名局片段·四步杀", "真实对局的四步收杀，一题一问。", 4, 4),
             ),
         ),
         CourseLevel(
@@ -271,7 +284,7 @@ object Curriculum {
                 skill("endgame-9", SkillDomain.ENDGAME, "高难度实用残局", "边界残局，一步走错就赢变和。", 8, 10, PuzzleCategory.ENDGAME),
                 skill("tactics-7", SkillDomain.TACTICS, "战术综合", "六类战术混在一起，第一步先判断该用哪一种。", 7, 10),
                 opening("opening-theory", "开局理论", "理解布局背后的原理，而非死记着法。"),
-                replay("replay-5", "经典名局精解", "逐手精解传世名局。"),
+                replay("replay-5", "名局片段·五步杀", "真实对局的五步收杀，一题一问。", 5, 5),
             ),
         ),
     )

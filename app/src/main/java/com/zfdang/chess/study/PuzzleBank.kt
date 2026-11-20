@@ -71,6 +71,9 @@ object PuzzleBank {
      */
     const val MAX_STEPS = 10
 
+    /** 从真实对局截出来的杀法片段，按题材标记（7 级以上打谱模块）。 */
+    const val GAME_FRAGMENT_THEME = "名局片段"
+
     private var cached: List<Puzzle>? = null
 
     fun load(context: Context): List<Puzzle> {
@@ -201,7 +204,7 @@ object PuzzleBank {
         val widened = if (tag == null) exact else {
             val lo = (tag.minSteps - 1).coerceAtLeast(1)
             val hi = (tag.maxSteps + 1).coerceAtMost(MAX_STEPS)
-            val wider = BankTag(lo, hi, tag.category, tag.motif)
+            val wider = BankTag(lo, hi, tag.category, tag.motif, tag.theme)
             all.filter { it.steps <= MAX_STEPS && SkillTags.matches(skill.copy(bank = wider), it, overrides) }
         }
         val pool = if (widened.size >= exact.size) widened else exact

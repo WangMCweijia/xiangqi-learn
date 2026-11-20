@@ -119,6 +119,20 @@ class CurriculumTest {
     }
 
     @Test
+    fun `replay skills are backed by real-game fragments`() {
+        val replay = Curriculum.allLevels().flatMap { it.skillsOf(SkillDomain.REPLAY) }
+        assertTrue("课程里没有打谱技能", replay.isNotEmpty())
+        replay.forEach { skill ->
+            assertEquals(SkillDomain.REPLAY, skill.domain)
+            assertEquals(PuzzleBank.GAME_FRAGMENT_THEME, skill.bank?.theme)
+            assertTrue("${skill.id} 的步数范围不合法", (skill.bank?.minSteps ?: 0) >= 1)
+        }
+        val fragment = puzzle("g1", manyPieces, 3).copy(theme = PuzzleBank.GAME_FRAGMENT_THEME)
+        assertTrue(BankTag(3, 3, theme = PuzzleBank.GAME_FRAGMENT_THEME).matches(fragment))
+        assertTrue(!BankTag(3, 3, theme = PuzzleBank.GAME_FRAGMENT_THEME).matches(puzzle("g2", manyPieces, 3)))
+    }
+
+    @Test
     fun `pickForSkill returns only the requested tactic motif`() {
         val all = listOf(
             puzzle("p1", manyPieces, 4, motifs = listOf("pin")),
@@ -129,6 +143,15 @@ class CurriculumTest {
         val picks = PuzzleBank.pickForSkill(all, skill, 2)
         assertEquals(2, picks.puzzles.size)
         assertTrue(picks.puzzles.all { TacticMotifs.PIN in it.motifs })
+    }
+
+    @Test
+    fun `replay skill picks only game fragments`() {
+        val fragment = puzzle("g1", fewPieces, 3).copy(theme = PuzzleBank.GAME_FRAGMENT_THEME)
+        val bookPuzzle = puzzle("b1", fewPieces, 3)
+        val skill = Curriculum.of(7).skillsOf(SkillDomain.REPLAY).first()
+        val picks = PuzzleBank.pickForSkill(listOf(fragment, bookPuzzle), skill, 1)
+        assertEquals(listOf("g1"), picks.puzzles.map { it.id })
     }
 
     @Test
