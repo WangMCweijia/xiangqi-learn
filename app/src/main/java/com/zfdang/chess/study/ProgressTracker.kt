@@ -7,7 +7,7 @@ data class ReviewItem(
     val puzzleId: String,
     val dueDay: Long,
     val stage: Int = 0,
-    /** 属于哪个模块：错题本要能按「杀法 / 少子力 / 多子力 / 开局」分组重做。 */
+    /** 属于哪个模块：错题本要能按「杀法 / 中局战术 / 实用残局 / 开局」分组重做。 */
     val module: StudyModule = StudyModule.MATE,
 )
 

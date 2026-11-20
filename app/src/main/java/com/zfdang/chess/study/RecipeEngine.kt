@@ -164,8 +164,8 @@ object RecipeEngine {
 
     fun label(module: StudyModule): String = when (module) {
         StudyModule.MATE -> "杀法"
-        StudyModule.ENDGAME -> "少子力杀法"
-        StudyModule.MIDDLEGAME -> "多子力杀法"
+        StudyModule.ENDGAME -> "实用残局"
+        StudyModule.MIDDLEGAME -> "中局战术"
         StudyModule.OPENING -> "开局"
         StudyModule.PLAY -> "实战"
     }

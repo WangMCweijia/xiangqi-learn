@@ -13,6 +13,7 @@ import com.zfdang.chess.GameActivity
 import com.zfdang.chess.R
 import com.zfdang.chess.Settings
 import com.zfdang.chess.study.AiTier
+import com.zfdang.chess.study.CourseSkill
 import com.zfdang.chess.study.Curriculum
 import com.zfdang.chess.study.DailyEvaluator
 import com.zfdang.chess.study.DailyRecipe
@@ -22,15 +23,19 @@ import com.zfdang.chess.study.ProgressTracker
 import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.PuzzleCategory
 import com.zfdang.chess.study.RecipeEngine
+import com.zfdang.chess.study.SkillTags
 import com.zfdang.chess.study.StrengthProfile
 import com.zfdang.chess.study.StudyModule
 import com.zfdang.chess.study.StudySession
 import com.zfdang.chess.study.StudyStore
+import com.zfdang.chess.study.TacticMotifs
 import java.time.LocalDate
 
 /**
- * 每日训练：今日配方 + 五个训练入口（杀法 / 少子力 / 多子力 / 开局 / 实战）。
+ * 每日训练：今日配方 + 五个训练入口（杀法 / 中局战术 / 实用残局 / 开局 / 实战）。
  *
+ * 中局战术进入后再选六个知识点（牵制 / 闪击 / 兑子 / 先弃后取 / 顿挫 / 腾挪），
+ * 每个知识点都指向题库里按正解打标、CI 复算校验过的题。
  * 从学习中心进入后才展开具体入口，学习中心本身只保留三个卡：
  * 本级课程（长期）、每日训练、错题本（复练）。
  */
@@ -49,9 +54,7 @@ class DailyTrainingActivity : AppCompatActivity() {
         findViewById<Button>(R.id.daily_endgame).setOnClickListener {
             startCategoryPractice(StudyModule.ENDGAME, PuzzleCategory.ENDGAME, 6)
         }
-        findViewById<Button>(R.id.daily_midgame).setOnClickListener {
-            startCategoryPractice(StudyModule.MIDDLEGAME, PuzzleCategory.MIDDLEGAME, 8)
-        }
+        findViewById<Button>(R.id.daily_midgame).setOnClickListener { showTacticPicker() }
         findViewById<Button>(R.id.daily_opening).setOnClickListener { startOpeningQuiz() }
         findViewById<Button>(R.id.daily_play).setOnClickListener { startPlay() }
         findViewById<Button>(R.id.daily_budget).setOnClickListener { showBudgetDialog() }
@@ -138,8 +141,8 @@ class DailyTrainingActivity : AppCompatActivity() {
         )
         val labels = mapOf(
             StudyModule.MATE to "杀法训练　 →\n摆棋盘，找正解着法完成连杀",
-            StudyModule.ENDGAME to "少子力杀法　 →\n子力精简，练精确计算（按子力数筛选的杀法题）",
-            StudyModule.MIDDLEGAME to "多子力杀法　 →\n子力多、需多步入局（按子力数筛选的杀法题）",
+            StudyModule.MIDDLEGAME to "中局战术　 →\n牵制 / 闪击 / 兑子 / 先弃后取 / 顿挫 / 腾挪",
+            StudyModule.ENDGAME to "实用残局　 →\n子力精简，练收宫与精确计算（和杀法分开入口）",
             StudyModule.OPENING to "开局常识　 →\n布局原则与常见套路，避免开局吃亏",
             StudyModule.PLAY to "实战对弈　 →\n人机对局，按水平适配难度",
         )
@@ -254,6 +257,56 @@ class DailyTrainingActivity : AppCompatActivity() {
             return
         }
         StudySession.start(puzzles, StudySession.Mode.PRACTICE, module)
+        startActivity(Intent(this, PuzzleActivity::class.java))
+    }
+
+    /** 中局战术：先选六个知识点，再按该知识点抽题（题量不足会标注并放宽步数）。 */
+    private fun showTacticPicker() {
+        if (!PuzzleBank.isAvailable(this)) {
+            toast("题库尚未生成，请稍后再试。")
+            return
+        }
+        val overrides = store.loadSkillOverrides()
+        val all = PuzzleBank.load(this)
+        val entries = TacticMotifs.ALL.mapNotNull { motif ->
+            Curriculum.tacticSkill(motif.id)?.let { skill -> motif to skill }
+        }
+        if (entries.isEmpty()) {
+            toast("中局战术题库还没准备好。")
+            return
+        }
+        val labels = entries.map { (motif, skill) ->
+            val count = all.count { SkillTags.matches(skill, it, overrides) }
+            val gap = if (count < Curriculum.TARGET_PER_SKILL) "（题库只有 $count 题）" else "$count 题"
+            "${motif.label}　$gap\n${motif.goal}"
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("中局战术 · 选一个知识点")
+            .setItems(labels) { _, which -> startTacticPractice(entries[which].second) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun startTacticPractice(skill: CourseSkill) {
+        val count = recipeItems(StudyModule.MIDDLEGAME, Curriculum.TARGET_PER_SKILL)
+        val picks = PuzzleBank.pickForSkill(
+            PuzzleBank.load(this),
+            skill,
+            count,
+            store.loadSkillOverrides(),
+        )
+        if (picks.puzzles.isEmpty()) {
+            toast("题库暂无「${skill.name}」的题目，先练杀法打底。")
+            return
+        }
+        if (picks.relaxed) toast(picks.note)
+        StudySession.start(
+            picks.puzzles,
+            StudySession.Mode.PRACTICE,
+            StudyModule.MIDDLEGAME,
+            skillId = skill.id,
+        )
         startActivity(Intent(this, PuzzleActivity::class.java))
     }
 

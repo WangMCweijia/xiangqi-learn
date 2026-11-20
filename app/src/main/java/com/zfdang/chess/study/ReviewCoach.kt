@@ -45,9 +45,12 @@ object ReviewCoach {
     }
 
     private fun tacticOf(puzzle: Puzzle): String = when {
+        puzzle.motifs.isNotEmpty() -> {
+            val motif = TacticMotifs.of(puzzle.motifs.first())?.label ?: puzzle.motifs.first()
+            "$motif · ${puzzle.steps} 步连杀"
+        }
         puzzle.theme.isNotEmpty() -> puzzle.theme
-        puzzle.steps <= 3 -> "${puzzle.steps} 步连杀"
-        else -> "${puzzle.steps} 步连杀 · 多子力入局"
+        else -> "${puzzle.steps} 步连杀 · 中局战术"
     }
 
     /** 题库着法是 UCCI（如 h2e2），原样展示，保证与棋谱一致且不臆造棋子名。 */

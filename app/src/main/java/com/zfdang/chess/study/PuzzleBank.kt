@@ -29,6 +29,12 @@ data class Puzzle(
      * 为空时退回按步数 / 子力数自动归类；人工校正见 StudyStore.skillOverrides。
      */
     val skills: List<String> = emptyList(),
+    /**
+     * 中局战术主题（由 tools/pipe/tag_motifs.py 按正解第一着打标，CI 复算校验）：
+     * discovery / sacrifice / exchange / tempo / pin / maneuver。
+     * 只表示"这道题里确实出现了该战术动作"，一道题可带多个。
+     */
+    val motifs: List<String> = emptyList(),
 ) {
     /** 局面子力总数（从 FEN 数出），用于区分多子力/少子力杀法题材。 */
     val pieceCount: Int by lazy { countPieces(fen) }
@@ -43,13 +49,13 @@ data class Puzzle(
  * 训练题材。题库只有一套数据（都是引擎验证过的连杀题），
  * 按「子力数 + 连杀步数」切出不同训练侧重，避免为凑模块而编内容：
  * - MATE：不筛，全库随机（基础连杀）
- * - MIDDLEGAME：子力多（≥16）且需要多步入局 —— 多子力杀法
- * - ENDGAME：子力精简（≤10）—— 少子力杀法
+ * - MIDDLEGAME：子力多（≥16）且需要多步入局 —— 多子力入局（中局战术模块的底料）
+ * - ENDGAME：子力精简（≤10）—— 实用残局收宫
  */
 enum class PuzzleCategory(val label: String) {
     MATE("杀法"),
-    MIDDLEGAME("多子力杀法"),
-    ENDGAME("少子力杀法"),
+    MIDDLEGAME("多子力入局"),
+    ENDGAME("实用残局"),
 }
 
 /**
@@ -95,6 +101,9 @@ object PuzzleBank {
                         } ?: emptyList(),
                         skills = p.optJSONArray("skills")?.let { sk ->
                             (0 until sk.length()).map { sk.getString(it) }
+                        } ?: emptyList(),
+                        motifs = p.optJSONArray("motifs")?.let { mo ->
+                            (0 until mo.length()).map { mo.getString(it) }
                         } ?: emptyList(),
                     )
                 }
@@ -192,7 +201,7 @@ object PuzzleBank {
         val widened = if (tag == null) exact else {
             val lo = (tag.minSteps - 1).coerceAtLeast(1)
             val hi = (tag.maxSteps + 1).coerceAtMost(MAX_STEPS)
-            val wider = BankTag(lo, hi, tag.category)
+            val wider = BankTag(lo, hi, tag.category, tag.motif)
             all.filter { it.steps <= MAX_STEPS && SkillTags.matches(skill.copy(bank = wider), it, overrides) }
         }
         val pool = if (widened.size >= exact.size) widened else exact
@@ -237,9 +246,9 @@ object PuzzleBank {
         val usable = all.filter { it.steps <= MAX_STEPS }
         return when (category) {
             PuzzleCategory.MATE -> usable
-            // 多子力杀法：子力多、且需要多步入局
+            // 多子力入局：子力多、且需要多步入局
             PuzzleCategory.MIDDLEGAME -> usable.filter { it.pieceCount >= 16 && it.steps >= 4 }
-            // 少子力杀法：子力精简，练精确收束
+            // 实用残局收宫：子力精简，练精确收束
             PuzzleCategory.ENDGAME -> usable.filter { it.pieceCount <= 10 && it.steps >= 3 }
         }
     }
