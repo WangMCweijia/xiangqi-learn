@@ -43,6 +43,13 @@ class Settings(private val context: Context) {
     /** "AUTO" = 跟随学习等级；其余为 AiTier.name（NEWBIE/EASY/NORMAL/MEDIUM/HARD/EXPERT） */
     var ai_tier = "AUTO"
 
+    /**
+     * 单局难度覆盖（只在内存里，不落盘、不影响学习中心）。
+     * 首页休闲对弈自选难度时设置；学习中心的人机实战保持 AUTO 跟随等级。
+     */
+    @Volatile
+    var aiTierOverride: com.zfdang.chess.study.AiTier? = null
+
     init {
         loadSettings()
 
@@ -116,6 +123,7 @@ class Settings(private val context: Context) {
 
     /** 当前生效的 AI 难度档；null = 走用户手动深度/时间设置。 */
     fun resolveAiTier(): com.zfdang.chess.study.AiTier? {
+        aiTierOverride?.let { return it }
         if (ai_tier != "AUTO") return com.zfdang.chess.study.AiTier.fromName(ai_tier)
         return try {
             val study = com.zfdang.chess.study.StudyStore(context)

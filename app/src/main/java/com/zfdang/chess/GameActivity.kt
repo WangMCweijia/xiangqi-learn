@@ -16,6 +16,9 @@ import android.widget.FrameLayout
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.github.mikephil.charting.components.Description
 import com.github.mikephil.charting.data.Entry
 import com.github.mikephil.charting.data.LineData
@@ -37,10 +40,24 @@ import com.zfdang.chess.views.ChessView
 class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerListener,
     View.OnClickListener, SettingDialogFragment.SettingDialogListener {
 
+    companion object {
+        /** 首页休闲对弈：难度自选、不写学习数据、不占用学习中心的存档位。 */
+        const val EXTRA_CASUAL = "extra_casual_play"
+        /** 首页自选的对手难度（AiTier.name）。 */
+        const val EXTRA_AI_TIER = "extra_ai_tier"
+    }
+
     // 防止重复点击
     private val MIN_CLICK_DELAY_TIME: Int = 100
     private var curClickTime: Long = 0
     private var lastClickTime: Long = 0
+
+    /** 首页休闲对弈：与学习中心的人机实战完全分开（难度、存档、战绩都不共享）。 */
+    private var isCasual = false
+
+    /** 沉浸模式：收起底部记录/操作区并隐藏系统栏，把高度让给棋盘。 */
+    private var isImmersive = false
+    private var immersiveSavedAdvancedVisible = false
 
     /** 已记录胜负的着法数，用于保证一局只记一次。 */
     private var recordedOutcomeForHistorySize: Int = -1
@@ -115,7 +132,14 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
 
         // new game
         controller = GameController(this)
-        controller.loadGameStatus()
+        // 首页休闲对弈：自选难度只作用于本局，不写入学习进度，也不读写学习中心的存档。
+        isCasual = intent.getBooleanExtra(EXTRA_CASUAL, false)
+        if (isCasual) {
+            com.zfdang.chess.study.AiTier.fromName(intent.getStringExtra(EXTRA_AI_TIER))
+                ?.let { controller.settings.aiTierOverride = it }
+        } else {
+            controller.loadGameStatus()
+        }
 
         // 初始化棋盘
         chessLayout = binding.chesslayout
@@ -134,6 +158,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             binding.quickbt,
             binding.playeraltbt,
             binding.optionbt,
+            binding.immersivebt,
             binding.newbt,
             binding.backbt,
             binding.importbt,
@@ -280,6 +305,48 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         }
     }
 
+    /**
+     * 沉浸模式：收起底部操作区、工具栏与棋局记录，并隐藏系统状态栏/导航栏，
+     * 把腾出来的高度全部给棋盘。顶部返回、设置与状态行保留，随时可以退出。
+     */
+    private fun toggleImmersive() {
+        isImmersive = !isImmersive
+        binding.immersivebt.setImageResource(
+            if (isImmersive) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen
+        )
+        binding.immersivebt.contentDescription = if (isImmersive) "退出沉浸模式" else "沉浸模式"
+
+        if (isImmersive) {
+            immersiveSavedAdvancedVisible = binding.advancedTools.visibility == View.VISIBLE
+            binding.actionRow.visibility = View.GONE
+            binding.morebt.visibility = View.GONE
+            binding.advancedTools.visibility = View.GONE
+            binding.historyPanel.visibility = View.GONE
+        } else {
+            setSystemBarsHidden(false)
+            if (!isReviewing) {
+                binding.actionRow.visibility = View.VISIBLE
+                binding.morebt.visibility = View.VISIBLE
+                binding.historyPanel.visibility = View.VISIBLE
+                binding.advancedTools.visibility =
+                    if (immersiveSavedAdvancedVisible) View.VISIBLE else View.GONE
+            }
+        }
+        if (isImmersive) setSystemBarsHidden(true)
+        binding.root.post { fitBoardToScreen() }
+    }
+
+    private fun setSystemBarsHidden(hidden: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (hidden) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
     private fun updateGameHistory() {
         historyAndTrendAdapter.update()
         binding.historyTitle.text = if (controller.isShowTrends) "局势评估" else "棋局记录"
@@ -302,7 +369,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
     fun setStatusText(text: String) {
         binding.statustv.text = text
         binding.opponentLabel.text = if (controller.isComputerPlaying) {
-            "你执红 · 电脑执黑 · $aiTierLabel"
+            "你执红 · 电脑执黑 · $aiTierLabel" + if (isCasual) " · 休闲不计战绩" else ""
         } else {
             "红黑双方 · 人工执棋"
         }
@@ -421,13 +488,14 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         chessView.reviewBestTo = null
 
         binding.reviewPanel.visibility = View.GONE
+        // 沉浸模式下退出复盘也要保持底部收起，否则棋盘会突然变小
         binding.actionRow.visibility =
-            if (reviewSavedActionVisible) View.VISIBLE else View.GONE
+            if (!isImmersive && reviewSavedActionVisible) View.VISIBLE else View.GONE
         binding.reviewbt.text = "复盘"
-        binding.historyPanel.visibility = View.VISIBLE
-        binding.morebt.visibility = View.VISIBLE
+        binding.historyPanel.visibility = if (isImmersive) View.GONE else View.VISIBLE
+        binding.morebt.visibility = if (isImmersive) View.GONE else View.VISIBLE
         binding.advancedTools.visibility =
-            if (reviewSavedAdvancedVisible) View.VISIBLE else View.GONE
+            if (!isImmersive && reviewSavedAdvancedVisible) View.VISIBLE else View.GONE
 
         refreshStatusFromPosition()
         updateGameHistory()
@@ -784,9 +852,11 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
     }
 
     fun saveThenExit() {
+        // 离开本页时把系统栏还原，避免返回首页后仍没有状态栏/导航栏
+        if (isImmersive) setSystemBarsHidden(false)
         controller.close()
-        if(!isFromManual){
-            // 如果从打谱界面进入，不保存游戏状态
+        if(!isFromManual && !isCasual){
+            // 如果从打谱界面进入，不保存游戏状态；首页休闲对弈也不占用学习中心的存档位
             controller.saveGameStatus();
         }
         finish()
@@ -877,6 +947,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
                 dialog.setEngineInfo(controller.engineInfo)
                 dialog.show(supportFragmentManager, "CustomDialog")
             }
+            binding.immersivebt -> toggleImmersive()
             binding.newbt -> {
                 // display dialog to ask users for confirmation
                 showNewGameConfirmDialog()
@@ -1046,6 +1117,8 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
      * 不记录的话胜率永远为空，那套调档规则就是死代码。
      */
     private fun recordGameOutcome(result: Double) {
+        // 首页休闲对弈与学习中心的数据完全分开：不写实战胜率、等级校准与每日配方。
+        if (isCasual) return
         val key = controller.game.history.size
         if (recordedOutcomeForHistorySize == key) return // 同一局可能连续回调多个终局事件
         recordedOutcomeForHistorySize = key
@@ -1081,7 +1154,10 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
             .setTitle("认输？")
-            .setMessage("认输后本局判负，会计入实战胜率。")
+            .setMessage(
+                if (isCasual) "认输后本局判负。休闲对局不计入学习数据。"
+                else "认输后本局判负，会计入实战胜率。"
+            )
             .setPositiveButton("认输") { _, _ -> resignGame() }
             .setNegativeButton("继续对弈", null)
             .show()
