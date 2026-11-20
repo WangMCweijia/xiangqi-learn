@@ -1,0 +1,311 @@
+package com.zfdang.chess.views
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.content.res.AppCompatResources
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.zfdang.chess.GameActivity
+import com.zfdang.chess.R
+import com.zfdang.chess.Settings
+import com.zfdang.chess.study.AiTier
+import com.zfdang.chess.study.Curriculum
+import com.zfdang.chess.study.DailyEvaluator
+import com.zfdang.chess.study.DailyRecipe
+import com.zfdang.chess.study.LevelModel
+import com.zfdang.chess.study.OpeningQuestions
+import com.zfdang.chess.study.ProgressTracker
+import com.zfdang.chess.study.PuzzleBank
+import com.zfdang.chess.study.PuzzleCategory
+import com.zfdang.chess.study.RecipeEngine
+import com.zfdang.chess.study.StrengthProfile
+import com.zfdang.chess.study.StudyModule
+import com.zfdang.chess.study.StudySession
+import com.zfdang.chess.study.StudyStore
+import java.time.LocalDate
+
+/**
+ * 每日训练：今日配方 + 五个训练入口（杀法 / 少子力 / 多子力 / 开局 / 实战）。
+ *
+ * 从学习中心进入后才展开具体入口，学习中心本身只保留三个卡：
+ * 本级课程（长期）、每日训练、错题本（复练）。
+ */
+class DailyTrainingActivity : AppCompatActivity() {
+
+    private lateinit var store: StudyStore
+    private val quizRunner by lazy { OpeningQuizRunner(this, store) { render() } }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_daily_training)
+        store = StudyStore(this)
+
+        findViewById<Button>(R.id.daily_back).setOnClickListener { finish() }
+        findViewById<Button>(R.id.daily_mate).setOnClickListener { startMatePractice() }
+        findViewById<Button>(R.id.daily_endgame).setOnClickListener {
+            startCategoryPractice(StudyModule.ENDGAME, PuzzleCategory.ENDGAME, 6)
+        }
+        findViewById<Button>(R.id.daily_midgame).setOnClickListener {
+            startCategoryPractice(StudyModule.MIDDLEGAME, PuzzleCategory.MIDDLEGAME, 8)
+        }
+        findViewById<Button>(R.id.daily_opening).setOnClickListener { startOpeningQuiz() }
+        findViewById<Button>(R.id.daily_play).setOnClickListener { startPlay() }
+        findViewById<Button>(R.id.daily_budget).setOnClickListener { showBudgetDialog() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        render()
+        showPracticeSummaryIfAny()
+    }
+
+    private fun render() {
+        val level = store.loadLevel()
+        val levelText = findViewById<TextView>(R.id.daily_level)
+        if (level == 0) {
+            levelText.text = "尚未定级"
+            findViewById<TextView>(R.id.daily_recipe).text =
+                "请先在学习中心完成能力测评或自报等级，再开始每日训练。"
+            listOf(R.id.daily_mate, R.id.daily_endgame, R.id.daily_midgame, R.id.daily_opening, R.id.daily_play)
+                .forEach { findViewById<Button>(it).isEnabled = false }
+            return
+        }
+        levelText.text = "当前等级：${LevelModel.title(level)}（$level 级）　预算 ${store.loadBudget()} 分钟"
+
+        val today = LocalDate.now().toEpochDay()
+        val progress = store.loadProgress()
+        val evaluation = DailyEvaluator.evaluate(progress, today)
+        val weakest = StrengthProfile.weakest(progress)
+        findViewById<TextView>(R.id.daily_evaluation).text =
+            "每日棋力评估\n${evaluation.message}\n" + StrengthProfile.text(progress) +
+                (weakest?.let { "\n今日倾斜：${RecipeEngine.label(it)}（最弱项 +2 题）" } ?: "")
+
+        val budgetMinutes = store.loadBudget()
+        val cached = store.loadRecipe(today)?.takeIf {
+            store.loadRecipeBudget() == budgetMinutes && it.trend == evaluation.trend && it.weakest == weakest
+        }
+        val todayRecipe = cached ?: run {
+            RecipeEngine.generate(
+                level = level,
+                budgetMinutes = budgetMinutes,
+                moduleTiers = store.loadTiers(),
+                errorRates = StudyModule.values().mapNotNull { m -> progress.errorRate(m)?.let { m to it } }.toMap(),
+                dueReviewCount = ProgressTracker.dueReviews(progress, today),
+                trend = evaluation.trend,
+                weakest = weakest,
+            ).also { store.saveRecipe(today, it, budgetMinutes) }
+        }
+        findViewById<TextView>(R.id.daily_recipe).text = recipeText(todayRecipe, today)
+        orderModuleCards(todayRecipe)
+        applyModuleLocks(level)
+
+        // 四维之外再给一行实战对手说明：难度只来自 AI 强度，不让子、不让先。
+        val winRate = progress.winRateLast10()
+        val winLine = if (winRate == null) "实战：暂无记录" else "实战胜率 ${(winRate * 100).toInt()}%（近 ${progress.recentGames.size} 盘）"
+        findViewById<TextView>(R.id.daily_stats).text = winLine
+        findViewById<TextView>(R.id.daily_ai).text = aiOpponentText()
+    }
+
+    /** 实战对手：只按 AI 强度标注约等于几级，不让子、不让先。 */
+    private fun aiOpponentText(): String {
+        val tier = try {
+            Settings(this).resolveAiTier()
+        } catch (e: Exception) {
+            null
+        } ?: return "实战对手：按手动深度设置"
+        val approx = when (tier) {
+            AiTier.NEWBIE -> 2
+            AiTier.EASY -> 4
+            AiTier.NORMAL -> 6
+            AiTier.MEDIUM -> 8
+            AiTier.HARD, AiTier.EXPERT -> 9
+        }
+        return "实战对手：${tier.label}（深度 ${tier.depth}），约等于 $approx 级　不含让子/让先"
+    }
+
+    /** 模块解锁：未到对应阶段的模块置灰并写明解锁条件，避免点进去练不到东西。 */
+    private fun applyModuleLocks(level: Int) {
+        val buttons = mapOf(
+            StudyModule.MATE to R.id.daily_mate,
+            StudyModule.ENDGAME to R.id.daily_endgame,
+            StudyModule.MIDDLEGAME to R.id.daily_midgame,
+            StudyModule.OPENING to R.id.daily_opening,
+            StudyModule.PLAY to R.id.daily_play,
+        )
+        val labels = mapOf(
+            StudyModule.MATE to "杀法训练　 →\n摆棋盘，找正解着法完成连杀",
+            StudyModule.ENDGAME to "少子力杀法　 →\n子力精简，练精确计算（按子力数筛选的杀法题）",
+            StudyModule.MIDDLEGAME to "多子力杀法　 →\n子力多、需多步入局（按子力数筛选的杀法题）",
+            StudyModule.OPENING to "开局常识　 →\n布局原则与常见套路，避免开局吃亏",
+            StudyModule.PLAY to "实战对弈　 →\n人机对局，按水平适配难度",
+        )
+        for ((module, id) in buttons) {
+            val unlock = Curriculum.unlock(module, level)
+            findViewById<Button>(id).apply {
+                isEnabled = unlock.unlocked
+                alpha = if (unlock.unlocked) 1f else 0.5f
+                text = labels.getValue(module) +
+                    if (unlock.unlocked) "" else "\n未解锁：${unlock.reason}"
+            }
+        }
+    }
+
+    /** 入口顺序跟随今日配方的模块顺序。 */
+    private fun orderModuleCards(recipe: DailyRecipe) {
+        val plan = findViewById<View>(R.id.daily_back).parent as LinearLayout
+        val cards = mapOf(
+            StudyModule.MATE to findViewById<View>(R.id.daily_mate),
+            StudyModule.ENDGAME to findViewById<View>(R.id.daily_endgame),
+            StudyModule.MIDDLEGAME to findViewById<View>(R.id.daily_midgame),
+            StudyModule.OPENING to findViewById<View>(R.id.daily_opening),
+            StudyModule.PLAY to findViewById<View>(R.id.daily_play),
+        )
+        val ordered = recipe.tasks.map { it.module }.distinct()
+            .plus(enumValues<StudyModule>().toList())
+            .distinct()
+            .mapNotNull { cards[it] }
+        if (ordered.isEmpty()) return
+        ordered.forEach { plan.removeView(it) }
+        // 训练入口按配方顺序排在四维数据之前。
+        val stats = findViewById<View>(R.id.daily_stats)
+        var index = plan.indexOfChild(stats)
+        if (index < 0) index = plan.childCount
+        ordered.forEach { plan.addView(it, index++) }
+    }
+
+    /** 配方文本：一句话摘要 + 各模块完成度（完成数由训练结束结算回写）。 */
+    private fun recipeText(recipe: DailyRecipe, today: Long): String {
+        val done = store.loadRecipeDone(today)
+        val lines = recipe.tasks.filter { it.items > 0 && it.tier > 0 }.map { task ->
+            val finished = (done[task.module] ?: 0).coerceAtMost(task.items)
+            val unit = if (task.module == StudyModule.PLAY) "盘" else "题"
+            val mark = if (finished >= task.items) "✓" else "·"
+            "$mark ${RecipeEngine.label(task.module)} $finished/${task.items}$unit" +
+                if (task.reason.isEmpty()) "" else "（${task.reason}）"
+        }
+        return recipe.summary + if (lines.isEmpty()) "" else "\n" + lines.joinToString("\n")
+    }
+
+    /** 当日配方里该模块的题量；没有可用配方时退回默认值。 */
+    private fun recipeItems(module: StudyModule, fallback: Int): Int {
+        val recipe = store.loadRecipe(LocalDate.now().toEpochDay()) ?: return fallback
+        return recipe.tasks
+            .filter { it.module == module && it.tier > 0 && it.items > 0 }
+            .maxOfOrNull { it.items } ?: fallback
+    }
+
+    /** 一次训练结束后给个收尾，并把本次题量写回当日配方完成度。 */
+    private fun showPracticeSummaryIfAny() {
+        val results = StudySession.consumePracticeResults()
+        if (results.isEmpty()) return
+        val correct = results.count { it }
+        val total = results.size
+        val rate = (correct * 100) / total
+        val moduleLabel = RecipeEngine.label(StudySession.module)
+        store.addRecipeDone(LocalDate.now().toEpochDay(), StudySession.module, total)
+        render()
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("$moduleLabel 本次小结")
+            .setMessage("完成 $total 题，答对 $correct 题（正确率 $rate%）。")
+            .setPositiveButton("好") { _, _ -> }
+            .setCancelable(true)
+            .show()
+    }
+
+    // ---------- 训练 ----------
+
+    private fun startMatePractice() {
+        if (!PuzzleBank.isAvailable(this)) {
+            toast("题库尚未生成，请稍后再试。")
+            return
+        }
+        val level = store.loadLevel()
+        // 按等级定连杀难度区间：1-3 级练 1-3 步杀，4-6 级 2-4 步，7+ 级 3-6 步。
+        val (minSteps, maxSteps) = when {
+            level <= 3 -> 1 to 3
+            level <= 6 -> 2 to 4
+            else -> 3 to 6
+        }
+        val count = recipeItems(StudyModule.MATE, 10)
+        val puzzles = PuzzleBank.pickRange(this, minSteps, maxSteps, count)
+        if (puzzles.isEmpty()) {
+            toast("题库暂无 $minSteps-$maxSteps 步杀题目。")
+            return
+        }
+        StudySession.start(puzzles, StudySession.Mode.PRACTICE, StudyModule.MATE)
+        startActivity(Intent(this, PuzzleActivity::class.java))
+    }
+
+    private fun startCategoryPractice(module: StudyModule, category: PuzzleCategory, fallbackCount: Int) {
+        if (!PuzzleBank.isAvailable(this)) {
+            toast("题库尚未生成，请稍后再试。")
+            return
+        }
+        val level = store.loadLevel().let { if (it == 0) 5 else it }
+        val count = recipeItems(module, fallbackCount)
+        val puzzles = PuzzleBank.pickCategory(this, category, count, level)
+        if (puzzles.isEmpty()) {
+            toast("题库里${RecipeEngine.label(module)}题材的题目还不够，先做杀法训练。")
+            return
+        }
+        StudySession.start(puzzles, StudySession.Mode.PRACTICE, module)
+        startActivity(Intent(this, PuzzleActivity::class.java))
+    }
+
+    /** 实战默认带任务：完成几盘、留意最弱项；不领任务也可以直接下。 */
+    private fun startPlay() {
+        val target = recipeItems(StudyModule.PLAY, 1)
+        val weakest = StrengthProfile.weakest(store.loadProgress())
+        val task = "本次任务：完成 $target 盘" +
+            (weakest?.let { "，留意${RecipeEngine.label(it)}" } ?: "") +
+            "。\n对手只按 AI 强度适配，不让子、不让先。"
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("实战任务")
+            .setMessage(task)
+            .setPositiveButton("开始对弈") { _, _ -> openGame() }
+            .setNegativeButton("跳过任务，直接进入") { _, _ -> openGame() }
+            .show()
+    }
+
+    private fun openGame() {
+        startActivity(Intent(this, GameActivity::class.java))
+    }
+
+    private fun startOpeningQuiz() {
+        val count = recipeItems(StudyModule.OPENING, 5).coerceIn(1, 20)
+        val questions = OpeningQuestions.pickMany(count)
+        if (questions.isEmpty()) {
+            toast("开局题库为空。")
+            return
+        }
+        quizRunner.run(questions, redo = false)
+    }
+
+    private fun showBudgetDialog() {
+        val minutes = store.loadBudget()
+        val input = android.widget.EditText(this).apply {
+            setText(minutes.toString())
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("每日学习预算（分钟）")
+            .setView(input)
+            .setPositiveButton("保存") { _, _ ->
+                input.text.toString().toIntOrNull()?.let { store.saveBudget(it) }
+                render()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun toast(msg: String) {
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+}

@@ -26,6 +26,7 @@ import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.PuzzleJudge
 import com.zfdang.chess.study.ProgressTracker
 import com.zfdang.chess.study.RecipeEngine
+import com.zfdang.chess.study.ReviewCoach
 import com.zfdang.chess.study.StudyModule
 import com.zfdang.chess.study.StudySession
 import com.zfdang.chess.study.StudyStore
@@ -70,6 +71,8 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     private var usedHint = false
     private var revealed = false
     private var finished = false
+    /** 本题用户走过的错误着法（UCCI），用于分级复盘"关键错误"一行。 */
+    private val wrongMoves = mutableListOf<String>()
     /** 脚本走子（防守播放/答案演示）中，忽略其产生的 MOVE/CHECK 事件。 */
     private var scripted = false
     /** 防守着法排队播放中，禁止用户落子。 */
@@ -152,6 +155,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         undoing = false
         verifying = false
         engineDriven = false
+        wrongMoves.clear()
         gen += 1
         nextButton.visibility = View.GONE
         hintButton.visibility = View.VISIBLE
@@ -325,6 +329,11 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     /** 判错后的处理：测评 / 验证卷直接演示答案进下一题，训练悔棋重试。 */
     private fun onWrongMove() {
         if (finished) return
+        // 记下这步错误着法：分级复盘只讲"关键错误 + 更好走法"，要有具体着法可说。
+        controller.game.history.lastOrNull()?.ucciString?.let { wrong ->
+            if (wrongMoves.none { it == wrong }) wrongMoves.add(wrong)
+        }
+        if (StudySession.mode == StudySession.Mode.PRACTICE) recordMistake()
         if (StudySession.mode != StudySession.Mode.PRACTICE) {
             // 测评 / 定位验证 / 晋级测试：答错一次即判错，演示正解后自动进入下一题
             // （不能无限重试，否则成绩与晋级门槛都失去意义）
@@ -343,6 +352,23 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
                     statusView.text = "重新找正解着法"
                 }
             }, 900)
+        }
+    }
+
+    /** 犯错回写弱项：练习中走错的每一步都记一次模块失误，四维棋力才看得到真实短板。 */
+    private fun recordMistake() {
+        try {
+            val store = StudyStore(this)
+            val state = ProgressTracker.recordAnswer(
+                store.loadProgress(),
+                StudySession.module,
+                false,
+                LocalDate.now().toEpochDay(),
+                null,
+            )
+            store.saveProgress(state)
+        } catch (e: Exception) {
+            android.util.Log.w("PuzzleDebug", "recordMistake failed", e)
         }
     }
 
@@ -449,6 +475,23 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         statusView.text = if (engineDriven) "解题成功（另解，同样成杀）" else "解题成功！${puzzle.steps} 步连杀"
         showNextOnly(if (StudySession.hasNext()) "下一题" else "完成")
         soundPlayer.checkmate()
+        showReviewIfAny()
+    }
+
+    /**
+     * 分级复盘：只对"干净做对"的训练题显示。
+     * 信息量随等级递增：1–2 级两行、3–5 级加战术归类、6+ 级给多候选与变化长度。
+     */
+    private fun showReviewIfAny() {
+        if (StudySession.mode != StudySession.Mode.PRACTICE) return
+        val level = StudyStore(this).loadLevel()
+        val note = ReviewCoach.review(level, puzzle, wrongMoves, revealed, usedHint) ?: return
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle(note.title)
+            .setMessage(note.lines.joinToString("\n"))
+            .setPositiveButton("继续", null)
+            .show()
     }
 
     /** 一题结束（答对或演示完）后只留「下一题」和「退出」。

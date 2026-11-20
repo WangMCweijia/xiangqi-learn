@@ -5,17 +5,13 @@ import android.os.Bundle
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.content.res.AppCompatResources
-import com.zfdang.chess.GameActivity
 import com.zfdang.chess.R
-import com.zfdang.chess.Settings
 import com.zfdang.chess.study.Curriculum
 import com.zfdang.chess.study.CourseProgress
 import com.zfdang.chess.study.CurriculumMigration
@@ -25,10 +21,9 @@ import com.zfdang.chess.study.LevelModel
 import com.zfdang.chess.study.OpeningQuestion
 import com.zfdang.chess.study.OpeningQuestions
 import com.zfdang.chess.study.PuzzleBank
-import com.zfdang.chess.study.PuzzleCategory
 import com.zfdang.chess.study.ProgressTracker
 import com.zfdang.chess.study.RecipeEngine
-import com.zfdang.chess.study.SkillDomain
+import com.zfdang.chess.study.StrengthProfile
 import com.zfdang.chess.study.StudyModule
 import com.zfdang.chess.study.StudySession
 import com.zfdang.chess.study.StudyStore
@@ -36,12 +31,16 @@ import com.zfdang.chess.study.WrongItem
 import java.time.LocalDate
 
 /**
- * 学习中心：能力测评、每日配方、各模块训练入口。
+ * 学习中心：只保留三个入口。
+ * - 本级课程（长期任务）
+ * - 每日训练（今日配方 + 杀法/少子力/多子力/开局/实战）
+ * - 错题本（复练）
  */
 class StudyHubActivity : AppCompatActivity() {
 
     private lateinit var store: StudyStore
     private var pendingOpeningQuestion: Boolean = false
+    private val quizRunner by lazy { OpeningQuizRunner(this, store) { render() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,19 +52,10 @@ class StudyHubActivity : AppCompatActivity() {
         findViewById<Button>(R.id.hub_course).setOnClickListener {
             startActivity(Intent(this, CourseActivity::class.java))
         }
-        findViewById<Button>(R.id.hub_mate).setOnClickListener { startMatePractice() }
+        findViewById<Button>(R.id.hub_daily).setOnClickListener {
+            startActivity(Intent(this, DailyTrainingActivity::class.java))
+        }
         findViewById<Button>(R.id.hub_review).setOnClickListener { showErrorBook() }
-        findViewById<Button>(R.id.hub_midgame).setOnClickListener {
-            startCategoryPractice(StudyModule.MIDDLEGAME, PuzzleCategory.MIDDLEGAME, 8)
-        }
-        findViewById<Button>(R.id.hub_endgame).setOnClickListener {
-            startCategoryPractice(StudyModule.ENDGAME, PuzzleCategory.ENDGAME, 6)
-        }
-        findViewById<Button>(R.id.hub_opening).setOnClickListener { startOpeningQuiz() }
-        findViewById<Button>(R.id.hub_play).setOnClickListener {
-            startActivity(Intent(this, GameActivity::class.java))
-        }
-        findViewById<Button>(R.id.hub_budget).setOnClickListener { showBudgetDialog() }
         findViewById<Button>(R.id.hub_level_history).setOnClickListener { showLevelHistory() }
         // 定级不是一次性的：棋力会变，配方也要跟着变，所以随时允许重新测评。
         findViewById<Button>(R.id.hub_reassess).setOnClickListener { confirmReassess() }
@@ -94,7 +84,7 @@ class StudyHubActivity : AppCompatActivity() {
         showPracticeSummaryIfAny()
     }
 
-    /** 一次训练结束后给个收尾：做了多少题、对多少，以及是否触发了自动调档。 */
+    /** 课程页的技能训练结束后回到这里也给个收尾（每日训练页的结果由那一页自己结算）。 */
     private fun showPracticeSummaryIfAny() {
         val results = StudySession.consumePracticeResults()
         if (results.isEmpty()) return
@@ -102,7 +92,6 @@ class StudyHubActivity : AppCompatActivity() {
         val total = results.size
         val rate = (correct * 100) / total
         val moduleLabel = RecipeEngine.label(StudySession.module)
-        // 结算回写：把本次实际完成题量记进当日配方，Hub 才能显示 8/8。
         store.addRecipeDone(LocalDate.now().toEpochDay(), StudySession.module, total)
         render()
         MaterialAlertDialogBuilder(this)
@@ -120,19 +109,16 @@ class StudyHubActivity : AppCompatActivity() {
         val level = store.loadLevel()
         val levelText = findViewById<TextView>(R.id.hub_level)
         val assessCard = findViewById<LinearLayout>(R.id.hub_assess_card)
-        val planCard = findViewById<LinearLayout>(R.id.hub_plan_card)
+        val dailyCard = findViewById<LinearLayout>(R.id.hub_daily_card)
         val reassess = findViewById<Button>(R.id.hub_reassess)
 
         if (level == 0) {
             levelText.text = "尚未测评：先花约 15 分钟完成能力测评，或自报等级开始。"
             assessCard.visibility = LinearLayout.VISIBLE
-            planCard.visibility = LinearLayout.GONE
+            dailyCard.visibility = LinearLayout.GONE
             findViewById<LinearLayout>(R.id.hub_course_card).visibility = LinearLayout.GONE
             findViewById<LinearLayout>(R.id.hub_review_card).visibility = LinearLayout.GONE
             reassess.visibility = LinearLayout.GONE
-            findViewById<TextView>(R.id.hub_evaluation).visibility = View.GONE
-            // 未定级也按 1 级算解锁范围：多子力入局先锁上，别让人点进去练不到东西。
-            applyModuleLocks(LevelModel.MIN_LEVEL)
             return
         }
 
@@ -141,29 +127,19 @@ class StudyHubActivity : AppCompatActivity() {
         val progress = store.loadProgress()
         val gate = CourseProgress.levelGate(progress, level, level, store.loadVerifiedLevel())
 
-        // 每日棋力评估：用最近一个练习日的正确率对比前几天基准，不用每次重新测评。
-        // 评估结论同时决定今天配方的侧重（退步→巩固，进步→加难度）。
-        val evaluation = DailyEvaluator.evaluate(progress, today)
-        val trend = evaluation.trend
-        findViewById<TextView>(R.id.hub_evaluation).apply {
-            visibility = View.VISIBLE
-            text = "每日棋力评估\n${evaluation.message}\n${CourseProgress.gapText(gate)}"
-        }
-
         reassess.visibility = LinearLayout.VISIBLE
-
         assessCard.visibility = LinearLayout.GONE
-        planCard.visibility = LinearLayout.VISIBLE
+        dailyCard.visibility = LinearLayout.VISIBLE
         findViewById<LinearLayout>(R.id.hub_course_card).visibility = LinearLayout.VISIBLE
         findViewById<LinearLayout>(R.id.hub_review_card).visibility = LinearLayout.VISIBLE
         levelText.text = "当前等级：${LevelModel.title(level)}（$level 级）"
 
-        // 每日配方：当日已生成且输入未变则复用，否则重新计算。
-        // 预算被改过、或每日评估结论变了，都必须重算 ——
-        // 否则"棋力变化后训练内容跟着调整"就只是写在界面上的话。
+        // 每日训练入口摘要：配方在每日训练页里展开，这里只给总量与完成度。
+        val evaluation = DailyEvaluator.evaluate(progress, today)
+        val weakest = StrengthProfile.weakest(progress)
         val budgetMinutes = store.loadBudget()
         val cached = store.loadRecipe(today)?.takeIf {
-            store.loadRecipeBudget() == budgetMinutes && it.trend == trend
+            store.loadRecipeBudget() == budgetMinutes && it.trend == evaluation.trend && it.weakest == weakest
         }
         val todayRecipe = cached ?: run {
             RecipeEngine.generate(
@@ -172,41 +148,16 @@ class StudyHubActivity : AppCompatActivity() {
                 moduleTiers = store.loadTiers(),
                 errorRates = StudyModule.values().mapNotNull { m -> progress.errorRate(m)?.let { m to it } }.toMap(),
                 dueReviewCount = ProgressTracker.dueReviews(progress, today),
-                trend = trend,
+                trend = evaluation.trend,
+                weakest = weakest,
             ).also { store.saveRecipe(today, it, budgetMinutes) }
         }
-        // 配方不只是文字：各模块题量取自同一份结构化任务表，训练入口与完成度共用。
-        findViewById<TextView>(R.id.hub_recipe).text = recipeText(todayRecipe, today)
-        orderModuleCards(todayRecipe)
-        applyModuleLocks(level)
+        findViewById<Button>(R.id.hub_daily).text = "每日训练　 →\n" + dailyHeadline(todayRecipe, today)
+        findViewById<TextView>(R.id.hub_daily_summary).text = dailyDetail(todayRecipe)
 
-        // 训练数据小结：各模块近期正确率 / 实战胜率 / 当前生效的 AI 难度。
-        // 这几项原本都是死代码里算出来没人用的数字，现在摆到界面上，用户才看得出"配方在跟着水平变"。
-        val state = store.loadProgress()
-        val moduleLines = listOf(StudyModule.MATE, StudyModule.MIDDLEGAME, StudyModule.ENDGAME, StudyModule.OPENING)
-            .mapNotNull { m -> state.errorRate(m)?.let { m to (1.0 - it) } }
-            .joinToString("　") { (m, acc) -> "${RecipeEngine.label(m)} ${(acc * 100).toInt()}%" }
-        val winRate = state.winRateLast10()
-        val winLine = if (winRate == null) {
-            "实战：暂无记录"
-        } else {
-            "实战胜率 ${(winRate * 100).toInt()}%（近 ${state.recentGames.size} 盘）"
-        }
-        val tierLine = try {
-            Settings(this).resolveAiTier()?.let { "AI 难度：${it.label}（深度 ${it.depth}）" } ?: "AI 难度：按手动设置"
-        } catch (e: Exception) {
-            "AI 难度：按手动设置"
-        }
-        findViewById<TextView>(R.id.hub_stats).text = listOfNotNull(
-            moduleLines.takeIf { it.isNotEmpty() }?.let { "近期正确率：$it" },
-            winLine,
-            tierLine,
-        ).joinToString("\n")
-
-        // 错题本：常驻入口。原来只有"今天到期"才显示按钮，当天刚做错的题要等明天，
-        // 结果用户找不到任何错题入口。现在只要有错题就能看到，点进去按模块立即重做。
-        val reviewItems = ProgressTracker.allReviewItems(state)
-        val dueCount = ProgressTracker.dueReviews(state, today)
+        // 错题本：常驻入口，只要有错题就能看到，点进去按模块立即重做。
+        val reviewItems = ProgressTracker.allReviewItems(progress)
+        val dueCount = ProgressTracker.dueReviews(progress, today)
         findViewById<Button>(R.id.hub_review).apply {
             visibility = View.VISIBLE
             text = if (reviewItems.isEmpty()) {
@@ -241,75 +192,22 @@ class StudyHubActivity : AppCompatActivity() {
             }
     }
 
-    /** 模块解锁：未到对应阶段的模块置灰并写明解锁条件，避免点进去练不到东西。 */
-    private fun applyModuleLocks(level: Int) {
-        val buttons = mapOf(
-            StudyModule.MATE to R.id.hub_mate,
-            StudyModule.ENDGAME to R.id.hub_endgame,
-            StudyModule.MIDDLEGAME to R.id.hub_midgame,
-            StudyModule.OPENING to R.id.hub_opening,
-            StudyModule.PLAY to R.id.hub_play,
-        )
-        val labels = mapOf(
-            StudyModule.MATE to "杀法训练　 →\n摆棋盘，找正解着法完成连杀",
-            StudyModule.ENDGAME to "少子力杀法　 →\n子力精简，练精确计算（按子力数筛选的杀法题）",
-            StudyModule.MIDDLEGAME to "多子力杀法　 →\n子力多、需多步入局（按子力数筛选的杀法题）",
-            StudyModule.OPENING to "开局常识　 →\n布局原则与常见套路，避免开局吃亏",
-            StudyModule.PLAY to "实战对弈　 →\n人机对局，按水平适配难度",
-        )
-        for ((module, id) in buttons) {
-            val unlock = Curriculum.unlock(module, level)
-            findViewById<Button>(id).apply {
-                isEnabled = unlock.unlocked
-                alpha = if (unlock.unlocked) 1f else 0.5f
-                text = labels.getValue(module) +
-                    if (unlock.unlocked) "" else "\n未解锁：${unlock.reason}"
-            }
-        }
-    }
-
-    /** 下方入口顺序跟随今日配方的模块顺序。 */
-    private fun orderModuleCards(recipe: DailyRecipe) {
-        val plan = findViewById<LinearLayout>(R.id.hub_plan_card)
-        val cards = mapOf(
-            StudyModule.MATE to findViewById<View>(R.id.hub_mate),
-            StudyModule.ENDGAME to findViewById<View>(R.id.hub_endgame),
-            StudyModule.MIDDLEGAME to findViewById<View>(R.id.hub_midgame),
-            StudyModule.OPENING to findViewById<View>(R.id.hub_opening),
-            StudyModule.PLAY to findViewById<View>(R.id.hub_play),
-        )
-        val ordered = recipe.tasks.map { it.module }.distinct()
-            .plus(enumValues<StudyModule>().toList())
-            .distinct()
-            .mapNotNull { cards[it] }
-        if (ordered.isEmpty()) return
-        ordered.forEach { plan.removeView(it) }
-        // 训练入口按配方顺序排在"每日数据"之前，预算按钮固定在最后。
-        val stats = findViewById<View>(R.id.hub_stats)
-        var index = plan.indexOfChild(stats)
-        if (index < 0) index = plan.childCount
-        ordered.forEach { plan.addView(it, index++) }
-    }
-
-    /** 配方文本：一句话摘要 + 各模块完成度（完成数由训练结束结算回写）。 */
-    private fun recipeText(recipe: DailyRecipe, today: Long): String {
+    /** 每日训练入口第一行：总量 + 完成度。 */
+    private fun dailyHeadline(recipe: DailyRecipe, today: Long): String {
         val done = store.loadRecipeDone(today)
-        val lines = recipe.tasks.filter { it.items > 0 && it.tier > 0 }.map { task ->
-            val finished = (done[task.module] ?: 0).coerceAtMost(task.items)
-            val unit = if (task.module == StudyModule.PLAY) "盘" else "题"
-            val mark = if (finished >= task.items) "✓" else "·"
-            "$mark ${RecipeEngine.label(task.module)} $finished/${task.items}$unit"
-        }
-        return recipe.summary + if (lines.isEmpty()) "" else "\n" + lines.joinToString("　")
+        val tasks = recipe.tasks.filter { it.items > 0 }
+        val planned = tasks.sumOf { it.items }
+        val finished = tasks.sumOf { (done[it.module] ?: 0).coerceAtMost(it.items) }
+        return "今日约 ${recipe.tasks.sumOf { it.minutes }} 分钟，已完成 $finished/$planned"
     }
 
-    /** 当日配方里该模块的题量；没有可用配方时退回默认值。 */
-    private fun recipeItems(module: StudyModule, fallback: Int): Int {
-        val recipe = store.loadRecipe(LocalDate.now().toEpochDay()) ?: return fallback
-        return recipe.tasks
-            .filter { it.module == module && it.tier > 0 && it.items > 0 }
-            .maxOfOrNull { it.items } ?: fallback
-    }
+    /** 每日训练入口第二行：各模块题量。 */
+    private fun dailyDetail(recipe: DailyRecipe): String = recipe.tasks
+        .filter { it.items > 0 }
+        .joinToString("　") {
+            "${RecipeEngine.label(it.module)} ${it.items}" +
+                if (it.module == StudyModule.PLAY) "盘" else "题"
+        }
 
     // ---------- 测评 ----------
 
@@ -445,7 +343,7 @@ class StudyHubActivity : AppCompatActivity() {
                 toast("这些错题已不在题库中，已跳过。")
                 return
             }
-            runOpeningQuiz(questions, redo = true)
+            quizRunner.run(questions, redo = true)
             return
         }
         if (!PuzzleBank.isAvailable(this)) {
@@ -473,7 +371,7 @@ class StudyHubActivity : AppCompatActivity() {
                 toast("这些错题已不在题库中，已跳过。")
                 return
             }
-            runOpeningQuiz(questions, redo = true)
+            quizRunner.run(questions, redo = true)
             return
         }
 
@@ -494,56 +392,9 @@ class StudyHubActivity : AppCompatActivity() {
     /** 杀法部分完成后：弹出开局常识题，然后定级。 */
     private fun settleAssessment() {
         val q = OpeningQuestions.pickOne()
-        askChoice("最后一题 · 开局常识", q.question, q.options) { index ->
+        ChoiceDialog.show(this, "最后一题 · 开局常识", q.question, q.options) { index ->
             finishAssessment(q, index)
         }
-    }
-
-    /**
-     * 题干 + 单选选项的弹窗。
-     * AlertController 里 message 与列表互斥：有 mMessage 时不会装载列表视图，
-     * setMessage + setItems 的结果就是只剩题干、没有选项，所以这里自己拼视图。
-     */
-    private fun askChoice(title: String, question: String, options: List<String>, onPick: (Int) -> Unit) {
-        val density = resources.displayMetrics.density
-        fun dp(value: Int) = (value * density).toInt()
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(4), dp(24), dp(8))
-        }
-        content.addView(TextView(this).apply {
-            text = question
-            textSize = 17f
-            setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
-        })
-        val group = RadioGroup(this).apply {
-            orientation = RadioGroup.VERTICAL
-            setPadding(0, dp(12), 0, 0)
-        }
-        content.addView(group)
-
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
-            .setTitle(title)
-            .setView(content)
-            .setCancelable(false)
-            .create()
-
-        options.forEachIndexed { index, option ->
-            val radio = RadioButton(this).apply {
-                id = View.generateViewId()
-                text = option
-                textSize = 16f
-                setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
-                setPadding(0, dp(10), 0, dp(10))
-            }
-            radio.setOnClickListener {
-                dialog.dismiss()
-                onPick(index)
-            }
-            group.addView(radio)
-        }
-        dialog.show()
     }
 
     private fun finishAssessment(q: OpeningQuestion, selectedIndex: Int) {
@@ -585,138 +436,9 @@ class StudyHubActivity : AppCompatActivity() {
             .show()
     }
 
-    // ---------- 训练 ----------
-
-    private fun startMatePractice() {
-        if (!PuzzleBank.isAvailable(this)) {
-            toast("题库尚未生成，请稍后再试。")
-            return
-        }
-        val level = store.loadLevel()
-        // 按等级定连杀难度区间：1-3 级练 1-3 步杀，4-6 级 2-4 步，7+ 级 3-6 步。
-        // 用区间而非精确步数：题库里单档题量可能很薄（一步杀仅十余道），精确取会很快重复。
-        val (minSteps, maxSteps) = when {
-            level <= 3 -> 1 to 3
-            level <= 6 -> 2 to 4
-            else -> 3 to 6
-        }
-        // 题量取自今日配方（预算改了配方重算，这里自然同步变少）。
-        val count = recipeItems(StudyModule.MATE, 10)
-        val puzzles = PuzzleBank.pickRange(this, minSteps, maxSteps, count)
-        if (puzzles.isEmpty()) {
-            toast("题库暂无 $minSteps-$maxSteps 步杀题目。")
-            return
-        }
-        StudySession.start(puzzles, StudySession.Mode.PRACTICE, StudyModule.MATE)
-        startActivity(Intent(this, PuzzleActivity::class.java))
-    }
-
     /**
-     * 多子力 / 少子力杀法训练：题库仍是同一套引擎验证过的杀法题，
-     * 只是按子力数筛选（见 PuzzleBank.pickCategory）—— 名称如实反映内容，不再叫"中局/残局"。
-     */
-    private fun startCategoryPractice(module: StudyModule, category: PuzzleCategory, fallbackCount: Int) {
-        if (!PuzzleBank.isAvailable(this)) {
-            toast("题库尚未生成，请稍后再试。")
-            return
-        }
-        val level = store.loadLevel().let { if (it == 0) 5 else it }
-        val count = recipeItems(module, fallbackCount)
-        val puzzles = PuzzleBank.pickCategory(this, category, count, level)
-        if (puzzles.isEmpty()) {
-            toast("题库里${RecipeEngine.label(module)}题材的题目还不够，先做杀法训练。")
-            return
-        }
-        StudySession.start(puzzles, StudySession.Mode.PRACTICE, module)
-        startActivity(Intent(this, PuzzleActivity::class.java))
-    }
-
-    /**
-     * 开局常识：选择题串答（无棋盘）。
-     * 内容只放确定度高的布局原则与常见套路，错了不如不教，所以没上"谱招跟走"。
-     */
-    private fun startOpeningQuiz() {
-        val count = recipeItems(StudyModule.OPENING, 5).coerceIn(1, 20)
-        val questions = OpeningQuestions.pickMany(count)
-        if (questions.isEmpty()) {
-            toast("开局题库为空。")
-            return
-        }
-        runOpeningQuiz(questions, redo = false)
-    }
-
-    /**
-     * 逐题作答，每题单独记结果与题号 —— 只有这样才能知道"第几题错了"，
-     * 错题本才能把这一道原题重新拿出来。原来整组只记一个布尔，错题直接丢失。
-     *
-     * @param redo true = 错题本重做，按 settleReview 消账（做对毕业，做错推到下一段间隔）
-     */
-    private fun runOpeningQuiz(questions: List<OpeningQuestion>, redo: Boolean) {
-        val answers = mutableListOf<Pair<String, Boolean>>()
-        var i = 0
-
-        fun finish() {
-            val today = LocalDate.now().toEpochDay()
-            var state = store.loadProgress()
-            if (redo) {
-                state = ProgressTracker.settleReview(state, today, answers)
-            } else {
-                for ((id, ok) in answers) {
-                    state = ProgressTracker.recordAnswer(state, StudyModule.OPENING, ok, today, id)
-                }
-                // 结算回写：本组开局题计入当日配方完成度。
-                store.addRecipeDone(today, StudyModule.OPENING, questions.size)
-            }
-            store.saveProgress(state)
-
-            val correct = answers.count { it.second }
-            MaterialAlertDialogBuilder(this)
-                .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
-                .setTitle(if (redo) "错题重做完成" else "开局常识完成")
-                .setMessage(
-                    "答对 $correct/${questions.size}\n" +
-                        when {
-                            correct == questions.size -> "全部答对。"
-                            redo -> "做错的题留在错题本里，过 1/3/7 天再考。"
-                            else -> "答错的题已收进错题本，可在学习中心「错题本」里重做。"
-                        }
-                )
-                .setPositiveButton("好") { _, _ -> render() }
-                .setCancelable(false)
-                .show()
-        }
-
-        fun askNext() {
-            if (i >= questions.size) {
-                finish()
-                return
-            }
-            val q = questions[i]
-            askChoice(
-                if (redo) "错题重做 ${i + 1}/${questions.size}" else "开局常识 ${i + 1}/${questions.size}",
-                q.question,
-                q.options,
-            ) { which ->
-                val ok = which == q.answerIndex
-                answers.add(q.id to ok)
-                MaterialAlertDialogBuilder(this)
-                    .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
-                    .setTitle(if (ok) "答对了" else "答错了：正解是 ${q.options[q.answerIndex]}")
-                    .setMessage(q.explain)
-                    .setPositiveButton("继续") { _, _ ->
-                        i++
-                        askNext()
-                    }
-                    .setCancelable(false)
-                    .show()
-            }
-        }
-        askNext()
-    }
-
-    /**
-     * 棋力变化记录：按时间从近到远列出每次等级变化。
-     * 回答"从什么时候开始棋力是多少，到什么时候变成了多少"。
+     * 棋力变化记录：按时间从近到远列出每次等级变化，
+     * 并在顶部给出等级折线（左旧右新）与四维分项现状。
      */
     private fun showLevelHistory() {
         val state = store.loadProgress()
@@ -737,6 +459,20 @@ class StudyHubActivity : AppCompatActivity() {
             textSize = 16f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
+        })
+        StrengthProfile.levelTrend(state)?.let { trend ->
+            content.addView(TextView(this).apply {
+                text = "等级折线（左旧右新）：$trend"
+                textSize = 15f
+                setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        content.addView(TextView(this).apply {
+            text = "四维分项：${StrengthProfile.text(state)}"
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(context, R.color.ui_muted))
+            setPadding(0, dp(6), 0, 0)
         })
         if (history.isEmpty()) {
             content.addView(TextView(this).apply {
@@ -768,24 +504,6 @@ class StudyHubActivity : AppCompatActivity() {
             .setTitle("棋力变化记录")
             .setView(android.widget.ScrollView(this).apply { addView(content) })
             .setPositiveButton("关闭", null)
-            .show()
-    }
-
-    private fun showBudgetDialog() {
-        val minutes = store.loadBudget()
-        val input = android.widget.EditText(this).apply {
-            setText(minutes.toString())
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-        }
-        MaterialAlertDialogBuilder(this)
-            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
-            .setTitle("每日学习预算（分钟）")
-            .setView(input)
-            .setPositiveButton("保存") { _, _ ->
-                input.text.toString().toIntOrNull()?.let { store.saveBudget(it) }
-                render()
-            }
-            .setNegativeButton("取消", null)
             .show()
     }
 

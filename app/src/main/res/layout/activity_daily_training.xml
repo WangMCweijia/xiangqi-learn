@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:background="@color/ui_paper">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="每日训练 · DAILY"
+            android:textSize="12sp"
+            android:textColor="@color/ui_muted"
+            android:letterSpacing="0.12"
+            android:layout_marginTop="16dp"/>
+
+        <TextView
+            android:id="@+id/daily_level"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="当前等级"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:textColor="@color/ui_ink"
+            android:layout_marginTop="12dp"/>
+
+        <!-- 今日配方 -->
+        <TextView
+            android:id="@+id/daily_recipe"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="14sp"
+            android:textColor="@color/ui_ink"
+            android:background="@drawable/ui_card"
+            android:padding="14dp"
+            android:layout_marginTop="16dp"/>
+
+        <TextView
+            android:id="@+id/daily_evaluation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="14sp"
+            android:textColor="@color/ui_ink"
+            android:background="@drawable/ui_card"
+            android:padding="14dp"
+            android:layout_marginTop="12dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/daily_mate"
+            android:layout_width="match_parent"
+            android:layout_height="88dp"
+            android:layout_marginTop="12dp"
+            android:text="杀法训练　 →\n摆棋盘，找正解着法完成连杀"
+            android:textSize="16sp"
+            android:gravity="start|center_vertical"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:textColor="@color/ui_ink"
+            app:backgroundTint="@color/ui_surface"
+            app:cornerRadius="18dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/ui_line"
+            app:icon="@drawable/manual"
+            app:iconTint="@color/ui_red"
+            app:iconSize="24dp"
+            app:iconPadding="18dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/daily_endgame"
+            android:layout_width="match_parent"
+            android:layout_height="88dp"
+            android:layout_marginTop="12dp"
+            android:text="少子力杀法　 →\n子力精简，练精确计算（按子力数筛选的杀法题）"
+            android:textSize="16sp"
+            android:gravity="start|center_vertical"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:textColor="@color/ui_ink"
+            app:backgroundTint="@color/ui_surface"
+            app:cornerRadius="18dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/ui_line"
+            app:icon="@drawable/quick"
+            app:iconTint="@color/ui_red"
+            app:iconSize="24dp"
+            app:iconPadding="18dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/daily_midgame"
+            android:layout_width="match_parent"
+            android:layout_height="88dp"
+            android:layout_marginTop="12dp"
+            android:text="多子力杀法　 →\n子力多、需多步入局（按子力数筛选的杀法题）"
+            android:textSize="16sp"
+            android:gravity="start|center_vertical"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:textColor="@color/ui_ink"
+            app:backgroundTint="@color/ui_surface"
+            app:cornerRadius="18dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/ui_line"
+            app:icon="@drawable/intelligence"
+            app:iconTint="@color/ui_red"
+            app:iconSize="24dp"
+            app:iconPadding="18dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/daily_opening"
+            android:layout_width="match_parent"
+            android:layout_height="88dp"
+            android:layout_marginTop="12dp"
+            android:text="开局常识　 →\n布局原则与常见套路，避免开局吃亏"
+            android:textSize="16sp"
+            android:gravity="start|center_vertical"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:textColor="@color/ui_ink"
+            app:backgroundTint="@color/ui_surface"
+            app:cornerRadius="18dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/ui_line"
+            app:icon="@drawable/history"
+            app:iconTint="@color/ui_red"
+            app:iconSize="24dp"
+            app:iconPadding="18dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/daily_play"
+            android:layout_width="match_parent"
+            android:layout_height="88dp"
+            android:layout_marginTop="12dp"
+            android:text="实战对弈　 →\n人机对局，按水平适配难度"
+            android:textSize="16sp"
+            android:gravity="start|center_vertical"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:textColor="@color/ui_ink"
+            app:backgroundTint="@color/ui_surface"
+            app:cornerRadius="18dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/ui_line"
+            app:icon="@drawable/ui_board"
+            app:iconTint="@color/ui_red"
+            app:iconSize="24dp"
+            app:iconPadding="18dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+
+        <TextView
+            android:id="@+id/daily_stats"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:textColor="@color/ui_muted"
+            android:layout_marginTop="16dp"/>
+
+        <TextView
+            android:id="@+id/daily_ai"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:textColor="@color/ui_muted"
+            android:layout_marginTop="8dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/daily_budget"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="12dp"
+            android:text="调整每日预算"
+            android:textSize="14sp"
+            android:textColor="@color/ui_muted"
+            app:backgroundTint="@android:color/transparent"
+            app:cornerRadius="16dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/ui_line"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/daily_back"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="12dp"
+            android:text="返回"
+            android:textSize="14sp"
+            android:textColor="@color/ui_muted"
+            app:backgroundTint="@android:color/transparent"
+            app:cornerRadius="16dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/ui_line"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:layout_marginBottom="16dp"/>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>
