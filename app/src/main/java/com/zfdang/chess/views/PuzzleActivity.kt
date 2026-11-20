@@ -322,11 +322,12 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         }, VERDICT_TIMEOUT_MS)
     }
 
-    /** 判错后的处理：测评直接演示答案进下一题，训练悔棋重试。 */
+    /** 判错后的处理：测评 / 验证卷直接演示答案进下一题，训练悔棋重试。 */
     private fun onWrongMove() {
         if (finished) return
-        if (StudySession.mode == StudySession.Mode.ASSESSMENT) {
-            // 测评：答错一次即判错，演示正解后自动进入下一题（不能无限重试，否则流程卡死）
+        if (StudySession.mode != StudySession.Mode.PRACTICE) {
+            // 测评 / 定位验证 / 晋级测试：答错一次即判错，演示正解后自动进入下一题
+            // （不能无限重试，否则成绩与晋级门槛都失去意义）
             statusView.text = "这步不对。本题记错，演示正解后继续…"
             handler.postDelayed({
                 if (!isDestroyed && !isFinishing) {
@@ -460,16 +461,27 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         nextButton.text = label
     }
 
-    /** 训练模式下实时记进度；测评模式由 Hub 结算。 */
+    /** 训练 / 验证模式下实时记进度；测评模式由 Hub 结算。 */
     private fun recordToStore(correct: Boolean) {
-        if (StudySession.mode != StudySession.Mode.PRACTICE) return
+        val mode = StudySession.mode
+        if (mode == StudySession.Mode.ASSESSMENT) return
         val store = StudyStore(this)
         val today = LocalDate.now().toEpochDay()
         // 错题重做会话不在这里动队列：结算统一走 settleReview，
         // 否则同一道题会被 recordAnswer 加一次、又被 settleReview 推一次间隔（1 天直接跳到 3 天）。
         val puzzleId = if (StudySession.isReviewSession) null else puzzle.id
-        // 带上题号：错题本要能记住"哪一道"，而不是只记一个数字。
-        val state = ProgressTracker.recordAnswer(store.loadProgress(), StudySession.module, correct, today, puzzleId)
+        // 带题号：错题本要能记住"哪一道"，而不是只记一个数字。
+        // 验证卷按题目自身题材写回模块，免得把残局题算进杀法正确率。
+        val module = if (mode == StudySession.Mode.PRACTICE) {
+            StudySession.module
+        } else {
+            PuzzleBank.moduleFor(puzzle)
+        }
+        var state = ProgressTracker.recordAnswer(store.loadProgress(), module, correct, today, puzzleId)
+        // 课程页按技能开练：同步写回技能掌握度（晋级门槛的数据来源）。
+        StudySession.skillId?.let { skillId ->
+            state = ProgressTracker.recordSkillAnswer(state, skillId, correct, today)
+        }
         store.saveProgress(state)
     }
 
@@ -521,11 +533,12 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
     }
 
     override fun onClick(v: View?) {
-        val isAssessment = StudySession.mode == StudySession.Mode.ASSESSMENT
+        // 测评 / 定位验证 / 晋级测试都不提供提示与答案，否则成绩没有意义。
+        val noHelp = StudySession.mode != StudySession.Mode.PRACTICE
         when (v) {
             hintButton -> {
-                if (isAssessment) {
-                    statusView.text = "测评模式不提供提示，训练模式可用"
+                if (noHelp) {
+                    statusView.text = "测评模式下不提供提示，训练模式可用"
                     return
                 }
                 if (engineDriven) {
@@ -549,7 +562,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
                 statusView.text = "提示：走被高亮圈出的这颗子（已计入提示）"
             }
             revealButton -> {
-                if (isAssessment) {
+                if (noHelp) {
                     statusView.text = "测评模式不能看答案"
                     return
                 }

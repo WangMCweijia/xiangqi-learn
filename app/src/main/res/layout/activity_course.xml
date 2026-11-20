@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:background="@color/ui_paper">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="本级课程 · CURRICULUM"
+            android:textSize="12sp"
+            android:textColor="@color/ui_muted"
+            android:letterSpacing="0.12"
+            android:layout_marginTop="16dp"/>
+
+        <TextView
+            android:id="@+id/course_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:textColor="@color/ui_ink"
+            android:layout_marginTop="12dp"/>
+
+        <TextView
+            android:id="@+id/course_focus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="14sp"
+            android:textColor="@color/ui_muted"
+            android:layout_marginTop="6dp"/>
+
+        <TextView
+            android:id="@+id/course_progress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="14sp"
+            android:textColor="@color/ui_ink"
+            android:background="@drawable/ui_card"
+            android:padding="14dp"
+            android:layout_marginTop="16dp"/>
+
+        <TextView
+            android:id="@+id/course_gate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="14sp"
+            android:textColor="@color/ui_ink"
+            android:layout_marginTop="10dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/course_verify"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginTop="12dp"
+            android:visibility="gone"
+            android:text="定位验证（10 题）"
+            android:textSize="15sp"
+            android:textColor="@color/ui_ink"
+            app:backgroundTint="@color/ui_surface"
+            app:cornerRadius="18dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/ui_red"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/course_promote"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginTop="12dp"
+            android:visibility="gone"
+            android:text="晋级测试（10 题）"
+            android:textSize="15sp"
+            android:textColor="@color/white"
+            app:backgroundTint="@color/ui_red"
+            app:cornerRadius="18dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="本级技能"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="@color/ui_ink"
+            android:layout_marginTop="20dp"/>
+
+        <LinearLayout
+            android:id="@+id/course_skills"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="4dp"/>
+
+        <TextView
+            android:id="@+id/course_bank_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="12sp"
+            android:textColor="@color/ui_muted"
+            android:layout_marginTop="14dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/course_tagfix"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:text="校正题目标签"
+            android:textSize="13sp"
+            android:textColor="@color/ui_muted"
+            app:backgroundTint="@android:color/transparent"
+            app:cornerRadius="16dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/ui_line"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/course_back"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="12dp"
+            android:text="返回学习中心"
+            android:textSize="14sp"
+            android:textColor="@color/ui_muted"
+            app:backgroundTint="@android:color/transparent"
+            app:cornerRadius="16dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/ui_line"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

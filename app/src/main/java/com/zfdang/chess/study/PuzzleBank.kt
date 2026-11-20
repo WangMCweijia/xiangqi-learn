@@ -24,6 +24,11 @@ data class Puzzle(
     val alternatives: List<List<String>> = emptyList(),
     /** 所有能成杀的首着（含正解首着），由题库流水线枚举。 */
     val firstMoves: List<String> = emptyList(),
+    /**
+     * 题库流水线写入的显式技能标签（如 ["mate-1"]）。
+     * 为空时退回按步数 / 子力数自动归类；人工校正见 StudyStore.skillOverrides。
+     */
+    val skills: List<String> = emptyList(),
 ) {
     /** 局面子力总数（从 FEN 数出），用于区分多子力/少子力杀法题材。 */
     val pieceCount: Int by lazy { countPieces(fen) }
@@ -88,6 +93,9 @@ object PuzzleBank {
                         firstMoves = p.optJSONArray("firstMoves")?.let { fm ->
                             (0 until fm.length()).map { fm.getString(it) }
                         } ?: emptyList(),
+                        skills = p.optJSONArray("skills")?.let { sk ->
+                            (0 until sk.length()).map { sk.getString(it) }
+                        } ?: emptyList(),
                     )
                 }
             }
@@ -151,6 +159,77 @@ object PuzzleBank {
         val narrowed = filtered.filter { it.steps in lo..hi }
         val pool = if (narrowed.size >= count) narrowed else filtered
         return pool.shuffled(rng).take(count)
+    }
+
+    /** 某个技能抽题的结果：题量不足时会放宽条件，并把原因带回 UI 标注。 */
+    data class SkillPicks(
+        val puzzles: List<Puzzle>,
+        val relaxed: Boolean = false,
+        val note: String = "",
+    )
+
+    /**
+     * 按课程技能抽题。
+     *
+     * 先按技能的题库标签精确取题；不足 [count] 时依次放宽：
+     * 1. 步数区间上下各放宽 1 步（题材限制不变，避免拿残局题充杀法题）；
+     * 2. 仍不足就如实返回现有题量，并在 [SkillPicks.note] 里说明缺口。
+     *
+     * 宁可少给题也不混入不相干内容 —— 训练模块叫什么，就得练什么。
+     */
+    fun pickForSkill(
+        all: List<Puzzle>,
+        skill: CourseSkill,
+        count: Int,
+        overrides: Map<String, List<String>> = emptyMap(),
+        rng: Random = Random,
+    ): SkillPicks {
+        if (count <= 0 || skill.domain == SkillDomain.OPENING) return SkillPicks(emptyList())
+        val exact = all.filter { it.steps <= MAX_STEPS && SkillTags.matches(skill, it, overrides) }
+        if (exact.size >= count) return SkillPicks(exact.shuffled(rng).take(count))
+
+        val tag = skill.bank
+        val widened = if (tag == null) exact else {
+            val lo = (tag.minSteps - 1).coerceAtLeast(1)
+            val hi = (tag.maxSteps + 1).coerceAtMost(MAX_STEPS)
+            val wider = BankTag(lo, hi, tag.category)
+            all.filter { it.steps <= MAX_STEPS && SkillTags.matches(skill.copy(bank = wider), it, overrides) }
+        }
+        val pool = if (widened.size >= exact.size) widened else exact
+        val note = when {
+            pool.isEmpty() -> "题库暂无这项技能的题目"
+            pool.size < count -> "题库只有 ${pool.size} 题，已全部拿来练"
+            else -> "题量不足，已放宽步数范围（±1 步）"
+        }
+        return SkillPicks(pool.shuffled(rng).take(count), relaxed = true, note = note)
+    }
+
+    /** 按等级课程抽题（晋级 / 定位验证用）：本级所有技能覆盖到的题去重后随机。 */
+    fun pickForLevel(
+        all: List<Puzzle>,
+        course: CourseLevel,
+        count: Int,
+        overrides: Map<String, List<String>> = emptyMap(),
+        rng: Random = Random,
+    ): List<Puzzle> {
+        if (count <= 0) return emptyList()
+        val coursePool = all.filter { p ->
+            p.steps <= MAX_STEPS && course.skills.any { SkillTags.matches(it, p, overrides) }
+        }.distinctBy { it.id }.shuffled(rng).toMutableList()
+        if (coursePool.size < count) {
+            // 本级题库不足时用同库其余题补足，保证验证卷固定 10 题，不因题库缺口缩短。
+            val extra = all.filter { it.steps <= MAX_STEPS && coursePool.none { c -> c.id == it.id } }
+                .shuffled(rng)
+            coursePool.addAll(extra.take(count - coursePool.size))
+        }
+        return coursePool.take(count)
+    }
+
+    /** 题目所属训练模块（按子力数与步数推断），验证卷按它写回正确率。 */
+    fun moduleFor(puzzle: Puzzle): StudyModule = when {
+        filterCategory(listOf(puzzle), PuzzleCategory.MIDDLEGAME).isNotEmpty() -> StudyModule.MIDDLEGAME
+        filterCategory(listOf(puzzle), PuzzleCategory.ENDGAME).isNotEmpty() -> StudyModule.ENDGAME
+        else -> StudyModule.MATE
     }
 
     /** 题材筛选规则（纯函数，单测覆盖）。 */

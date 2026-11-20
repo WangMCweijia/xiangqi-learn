@@ -44,6 +44,48 @@ class StudyStore(context: Context) {
         return updated
     }
 
+    /** 已写入的课程表版本（0 = 老版本用户，尚未迁移）。 */
+    fun loadCurriculumVersion(): Int = prefs.getInt(KEY_CURRICULUM_VERSION, 0)
+
+    fun saveCurriculumVersion(version: Int) {
+        prefs.edit().putInt(KEY_CURRICULUM_VERSION, version).apply()
+    }
+
+    /** 老用户定位验证已通过的等级（0 = 未验证）。 */
+    fun loadVerifiedLevel(): Int = prefs.getInt(KEY_VERIFIED_LEVEL, 0)
+
+    fun saveVerifiedLevel(level: Int) {
+        prefs.edit().putInt(KEY_VERIFIED_LEVEL, level.coerceIn(0, LevelModel.MAX_LEVEL)).apply()
+    }
+
+    /** 人工校正的技能标签：puzzleId → 技能 ID 列表（优先于自动归类）。 */
+    fun loadSkillOverrides(): Map<String, List<String>> {
+        val json = prefs.getString(KEY_SKILL_OVERRIDES, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(json)
+            val result = mutableMapOf<String, List<String>>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val arr = obj.optJSONArray(id) ?: continue
+                result[id] = (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf { s -> s.isNotEmpty() } }
+            }
+            result
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveSkillOverrides(overrides: Map<String, List<String>>) {
+        val obj = JSONObject()
+        for ((id, skills) in overrides) {
+            val arr = org.json.JSONArray()
+            skills.forEach { arr.put(it) }
+            obj.put(id, arr)
+        }
+        prefs.edit().putString(KEY_SKILL_OVERRIDES, obj.toString()).apply()
+    }
+
     fun loadProgress(): ProgressState {
         val json = prefs.getString(KEY_PROGRESS, null) ?: return ProgressState()
         val state = ProgressJson.fromJson(JSONObject(json))
@@ -154,6 +196,9 @@ class StudyStore(context: Context) {
         const val KEY_RECIPE_JSON = "recipe_json"
         const val KEY_RECIPE_DONE_DAY = "recipe_done_day"
         const val KEY_RECIPE_DONE = "recipe_done"
+        const val KEY_CURRICULUM_VERSION = "curriculum_version"
+        const val KEY_VERIFIED_LEVEL = "verified_level"
+        const val KEY_SKILL_OVERRIDES = "skill_overrides"
     }
 }
 
@@ -168,6 +213,18 @@ object ProgressJson {
             answers.put(m.name, arr)
         }
         obj.put("answers", answers)
+        val skills = JSONObject()
+        for ((skillId, log) in state.skills) {
+            val entry = JSONObject()
+            val recent = org.json.JSONArray()
+            for (v in log.recent) recent.put(if (v) 1 else 0)
+            entry.put("recent", recent)
+            val days = org.json.JSONArray()
+            for (d in log.days) days.put(d)
+            entry.put("days", days)
+            skills.put(skillId, entry)
+        }
+        obj.put("skills", skills)
         val queue = org.json.JSONArray()
         for (item in state.reviewQueue) {
             val entry = JSONObject()
@@ -227,6 +284,22 @@ object ProgressJson {
                 answers[m] = (0 until arr.length()).map { arr.getInt(it) == 1 }
             }
         }
+        // 旧版本没有 skills 字段：留空即可，老用户的错题与棋力记录照旧。
+        val skills = mutableMapOf<String, SkillLog>()
+        val skillsObj = obj.optJSONObject("skills")
+        if (skillsObj != null) {
+            val keys = skillsObj.keys()
+            while (keys.hasNext()) {
+                val skillId = keys.next()
+                val entry = skillsObj.optJSONObject(skillId) ?: continue
+                val recentArr = entry.optJSONArray("recent") ?: org.json.JSONArray()
+                val recent = (0 until recentArr.length()).map { recentArr.getInt(it) == 1 }
+                val daysArr = entry.optJSONArray("days") ?: org.json.JSONArray()
+                val days = (0 until daysArr.length()).map { daysArr.getLong(it) }
+                skills[skillId] = SkillLog(recent, days)
+            }
+        }
+
         val queue = mutableListOf<ReviewItem>()
         val queueArr = obj.optJSONArray("review")
         if (queueArr != null) {
@@ -322,6 +395,7 @@ object ProgressJson {
 
         return ProgressState(
             recentAnswers = answers,
+            skills = skills,
             reviewQueue = queue,
             wrongBook = wrongBook,
             recentGames = games,
