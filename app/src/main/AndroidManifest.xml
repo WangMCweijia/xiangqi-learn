@@ -27,6 +27,11 @@
             android:screenOrientation="portrait"
             android:exported="false" />
         <activity
+            android:name=".views.CourseActivity"
+            android:theme="@style/Theme.ChineseChess.Refreshed"
+            android:screenOrientation="portrait"
+            android:exported="false" />
+        <activity
             android:name=".views.PuzzleActivity"
             android:theme="@style/Theme.ChineseChess.Refreshed"
             android:screenOrientation="portrait"

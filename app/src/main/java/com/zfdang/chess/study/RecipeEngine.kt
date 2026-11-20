@@ -1,42 +1,42 @@
 package com.zfdang.chess.study
 
 /**
- * 每日配方引擎（规则经用户确认，2026-11-18）。
+ * 每日配方引擎（P2：按课程阶段定权重，再叠加错题与每日评估微调）。
  *
- * 配比表（30 分钟预算，按实际预算等比缩放）：
- * | 等级 | 杀法 | 残局 | 中局 | 开局 | 实战 |
- * | 1–2  | 12min/8–10 题 | 8min | —    | 3min | 1 盘 |
- * | 3–4  | 10min | 8min | —    | 4min | 1–2 盘 |
- * | 5–6  | 8min  | 8min | 6min | 3min | 2 盘 |
- * | 7    | 6min  | 6min | 8min | 5min | 2 盘 |
- * | 8–9  | 4min  | 5min | 8min | 5min | 2–3 盘 + 复盘 |
+ * 阶段权重表（30 分钟预算，按实际预算等比缩放）：
+ * | 阶段 | 杀法 | 残局 | 中局 | 开局 | 实战 |
+ * | 启蒙 1–2 | 12min/9 题 | 8min/6 题 | — | 3min/3 题（只讲原则） | 1 盘 |
+ * | 入门 3–4 | 10min/8 题 | 8min/6 题 | — | 4min/4 题 | 1 盘 |
+ * | 初级 5–6 | 8min/8 题 | 8min/6 题 | 6min/5 题 | 3min/4 题 | 2 盘 |
+ * | 中级 7–8 | 6min/8 题 | 6min/5 题 | 8min/6 题 | 5min/5 题 | 2 盘 |
+ * | 高级 9 | 4min/6 题 | 5min/4 题 | 8min/6 题 | 5min/5 题 | 2 盘 + 复盘 |
  *
  * 动态覆盖规则：
  * 1. 模块错误率 > 40% → 题量 +50%
  * 2. 模块错误率 < 15% → 难度档 +1
  * 3. 错题 1/3/7 天复现（由 ProgressTracker 提供 dueReviews）
  * 4. 实战近 10 盘胜率 > 70% 升 AI 档、< 30% 降
- * 5. 等级每天最多单向调整一次（由 ProgressTracker 守门）
+ * 5. 每日评估只调题量 / 难度，不改等级（升级走课程门槛 + 晋级测试）
  */
 object RecipeEngine {
 
     private data class BaseSlot(val minutes: Int, val items: Int?)
 
-    /** 各等级段基础配比：杀法 / 残局 / 中局 / 开局 / 实战(盘)。 */
-    private val BASE: Map<IntRange, List<BaseSlot>> = mapOf(
-        1..2 to listOf(
+    /** 各阶段基础配比：杀法 / 残局 / 中局 / 开局 / 实战(盘)。 */
+    private val STAGE_BASE: Map<CurriculumStage, List<BaseSlot>> = mapOf(
+        CurriculumStage.ENLIGHTEN to listOf(
             BaseSlot(12, 9), BaseSlot(8, 6), BaseSlot(0, null), BaseSlot(3, 3), BaseSlot(6, 1),
         ),
-        3..4 to listOf(
+        CurriculumStage.BEGINNER to listOf(
             BaseSlot(10, 8), BaseSlot(8, 6), BaseSlot(0, null), BaseSlot(4, 4), BaseSlot(8, 1),
         ),
-        5..6 to listOf(
+        CurriculumStage.ELEMENTARY to listOf(
             BaseSlot(8, 8), BaseSlot(8, 6), BaseSlot(6, 5), BaseSlot(3, 4), BaseSlot(10, 2),
         ),
-        7..7 to listOf(
+        CurriculumStage.INTERMEDIATE to listOf(
             BaseSlot(6, 8), BaseSlot(6, 5), BaseSlot(8, 6), BaseSlot(5, 5), BaseSlot(10, 2),
         ),
-        8..9 to listOf(
+        CurriculumStage.ADVANCED to listOf(
             BaseSlot(4, 6), BaseSlot(5, 4), BaseSlot(8, 6), BaseSlot(5, 5), BaseSlot(13, 2),
         ),
     )
@@ -63,7 +63,8 @@ object RecipeEngine {
         dueReviewCount: Int,
         trend: TrainingTrend = TrainingTrend.UNKNOWN,
     ): DailyRecipe {
-        val slots = BASE.entries.first { level in it.key }.value
+        val stage = CurriculumStage.of(level)
+        val slots = STAGE_BASE.getValue(stage)
         val scale = budgetMinutes.coerceAtLeast(10).toDouble() / 30.0
         val tasks = mutableListOf<StudyTask>()
 
@@ -86,6 +87,10 @@ object RecipeEngine {
                     if (items == 0) return@forEachIndexed
                     // 题量随预算等比缩放：基准表的 items 按 30 分钟给出，不缩放就只是"写在纸上的数字"。
                     items = (items * scale).toInt().coerceAtLeast(1)
+                    if (stage == CurriculumStage.ENLIGHTEN && module == StudyModule.OPENING) {
+                        // 1–2 级开局只讲原则，不出定式：内容仍是开局常识题，但先把定位说清楚。
+                        reason = "启蒙阶段开局只讲原则，不出定式"
+                    }
                     if (rate != null && rate > 0.40) {
                         items = (items * 1.5).toInt()
                         reason = "错误率${(rate * 100).toInt()}%，加大题量"

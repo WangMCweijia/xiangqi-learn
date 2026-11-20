@@ -52,9 +52,37 @@ data class DailyStat(
     fun winRate(): Double? = if (games == 0) null else score / games
 }
 
+/** 单项技能的答题记录：最近若干题的滚动结果 + 练过的日期（用于"至少练过两天"）。 */
+data class SkillLog(
+    val recent: List<Boolean> = emptyList(),
+    val days: List<Long> = emptyList(),
+) {
+    val answered: Int get() = recent.size
+    val accuracy: Double? get() = if (recent.isEmpty()) null else recent.count { it }.toDouble() / recent.size
+}
+
+/**
+ * 技能达标判定（P2 硬门槛）：近 10 题正确率 ≥80%，且覆盖 ≥2 个练习日。
+ *
+ * 只看最近 10 题，不拿历史成绩充数；两个练习日是为了排除"一天里反复重做同一批题"造成的假熟练。
+ */
+object SkillMastery {
+    const val WINDOW = 10
+    const val PASS_ACCURACY = 0.8
+    const val MIN_DAYS = 2
+
+    fun isMastered(log: SkillLog?): Boolean {
+        if (log == null || log.recent.size < WINDOW) return false
+        val rate = log.recent.count { it }.toDouble() / log.recent.size
+        return rate >= PASS_ACCURACY && log.days.size >= MIN_DAYS
+    }
+}
+
 data class ProgressState(
     /** 各模块最近答题结果（true=对），用于滚动窗口。 */
     val recentAnswers: Map<StudyModule, List<Boolean>> = emptyMap(),
+    /** 逐技能答题记录（课程技能 ID → 最近结果与练习日），用于晋级门槛。 */
+    val skills: Map<String, SkillLog> = emptyMap(),
     /** 错题队列：记住题号，复习时才能把原题重新摆出来，而不是只显示一个数字。 */
     val reviewQueue: List<ReviewItem> = emptyList(),
     /** 长期错题账本：按错误次数排行，做对不清零。 */
@@ -130,6 +158,24 @@ object ProgressTracker {
                 it.copy(answered = it.answered + 1, correct = it.correct + if (correct) 1 else 0)
             },
         )
+    }
+
+    /**
+     * 记录一次技能练习结果（课程页按技能开练时调用）。
+     * 滚动窗口 10 题，练习日去重后最多保留 60 天。
+     */
+    fun recordSkillAnswer(
+        state: ProgressState,
+        skillId: String,
+        correct: Boolean,
+        epochDay: Long,
+    ): ProgressState {
+        val old = state.skills[skillId] ?: SkillLog()
+        val log = SkillLog(
+            recent = (old.recent + correct).takeLast(SkillMastery.WINDOW),
+            days = (old.days + epochDay).distinct().takeLast(60),
+        )
+        return state.copy(skills = state.skills + (skillId to log))
     }
 
     /** 在长期错题账本里累加一次错误；同一题只保留一条记录。 */

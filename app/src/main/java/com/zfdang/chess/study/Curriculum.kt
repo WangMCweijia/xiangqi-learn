@@ -35,9 +35,7 @@ data class BankTag(
     val maxSteps: Int = PuzzleBank.MAX_STEPS,
     val category: PuzzleCategory? = null,
 ) {
-    fun matches(puzzle: Puzzle): Boolean =
-        puzzle.steps in minSteps..maxSteps &&
-            (category == null || PuzzleBank.filterCategory(listOf(puzzle), category).isNotEmpty())
+    fun matches(puzzle: Puzzle): Boolean = SkillTags.byRule(this, puzzle)
 }
 
 /**
@@ -65,21 +63,68 @@ data class CourseLevel(
     fun skillsOf(domain: SkillDomain): List<CourseSkill> = skills.filter { it.domain == domain }
 }
 
-/** 技能题量盘点。 */
-data class SkillInventory(val skill: CourseSkill, val available: Int)
+/** 技能题量盘点：可练题数 + 目标题量（默认每项 8 题）+ 缺口。 */
+data class SkillInventory(
+    val skill: CourseSkill,
+    val available: Int,
+    val target: Int = Curriculum.TARGET_PER_SKILL,
+) {
+    val gap: Int get() = (target - available).coerceAtLeast(0)
+    val ready: Boolean get() = available > 0
+}
 
 data class LevelInventory(val level: Int, val skills: List<SkillInventory>) {
     /** 至少有一道可练题的技能数。 */
     val readySkills: Int get() = skills.count { it.available > 0 }
+
+    val totalSkills: Int get() = skills.size
+
+    /** 题库缺口合计（目标题量 - 实际可练，按技能累加）。 */
+    val totalGap: Int get() = skills.sumOf { it.gap }
 }
 
 /**
- * 九级课程表（P1：只读展示 + 题库盘点，不做晋级门槛）。
+ * 题目标签的实际匹配规则：
+ * 1. 人工校正（overrides）优先级最高：puzzleId → 只认这个技能列表；
+ * 2. 题库流水线写入的显式 skills 标签；
+ * 3. 都没有时，才回落到按步数 / 子力数自动归类。
+ *
+ * 自动归类只能"猜"，高频题归错时靠人工校正兜底，不必重新跑题库流水线。
+ */
+object SkillTags {
+    fun matches(
+        skill: CourseSkill,
+        puzzle: Puzzle,
+        overrides: Map<String, List<String>> = emptyMap(),
+    ): Boolean {
+        overrides[puzzle.id]?.let { return skill.id in it }
+        if (puzzle.skills.isNotEmpty()) return skill.id in puzzle.skills
+        return byRule(skill.bank, puzzle)
+    }
+
+    fun byRule(tag: BankTag?, puzzle: Puzzle): Boolean {
+        if (tag == null) return false
+        return puzzle.steps in tag.minSteps..tag.maxSteps &&
+            (tag.category == null || PuzzleBank.filterCategory(listOf(puzzle), tag.category).isNotEmpty())
+    }
+}
+
+/**
+ * 九级课程表（P2：课程盘点是晋级门槛的数据来源）。
  *
  * 课程不是另起一套内容：能落到题库的技能都用 [BankTag] 指向现有题目，
  * 题量随题库流水线更新自动变化；题库没有的领域明确标注，后续版本再补。
  */
 object Curriculum {
+
+    /**
+     * 课程表版本。课程结构 / 技能 ID 变动时 +1，
+     * [CurriculumMigration] 据此做一次增量迁移（只补"已通过等级"，不动错题与棋力记录）。
+     */
+    const val VERSION = 2
+
+    /** 每个技能的目标题量：低于这个数就是题库缺口。 */
+    const val TARGET_PER_SKILL = 8
 
     private fun skill(
         id: String,
@@ -211,20 +256,22 @@ object Curriculum {
     fun allLevels(): List<CourseLevel> = TABLE
 
     /**
-     * 题库盘点：逐技能统计现有可练题量。
+     * 题库盘点：逐技能统计现有可练题量、目标题量与缺口。
      *
      * 棋理 / 打谱无题库；开局技能的题量取自 [OpeningQuestions]（可用 [openingCount] 覆盖，便于单测）。
+     *
+     * @param overrides 人工校正：puzzleId → 只归入这些技能（优先于自动归类）
      */
     fun inventory(
         all: List<Puzzle>,
         course: CourseLevel = of(LevelModel.MIN_LEVEL),
         openingCount: Int = OpeningQuestions.count(),
+        overrides: Map<String, List<String>> = emptyMap(),
     ): LevelInventory {
         val items = course.skills.map { s ->
             val n = when {
                 s.domain == SkillDomain.OPENING -> openingCount
-                s.bank == null -> 0
-                else -> all.count { s.bank.matches(it) }
+                else -> all.count { SkillTags.matches(s, it, overrides) }
             }
             SkillInventory(s, n)
         }
@@ -232,13 +279,37 @@ object Curriculum {
     }
 
     /** 本级课程真正能练到的不同题目数（同一题计入多个技能时只算一次）。 */
-    fun coveredCount(all: List<Puzzle>, course: CourseLevel): Int =
-        all.count { p -> course.skills.any { it.bank?.matches(p) == true } }
+    fun coveredCount(
+        all: List<Puzzle>,
+        course: CourseLevel,
+        overrides: Map<String, List<String>> = emptyMap(),
+    ): Int = all.count { p -> course.skills.any { SkillTags.matches(it, p, overrides) } }
+
+    /**
+     * 模块解锁：课程按阶段推进，还没到对应阶段的模块先锁上，并说明解锁条件。
+     * 只锁"多子力入局"这类需要前置基础的模块；杀法 / 残局 / 开局 / 实战从 1 级起可用。
+     */
+    fun unlock(module: StudyModule, level: Int): ModuleUnlock {
+        val minLevel = when (module) {
+            StudyModule.MIDDLEGAME -> 3
+            else -> LevelModel.MIN_LEVEL
+        }
+        val l = level.coerceIn(LevelModel.MIN_LEVEL, LevelModel.MAX_LEVEL)
+        return if (l >= minLevel) {
+            ModuleUnlock(true, minLevel, "已解锁")
+        } else {
+            ModuleUnlock(false, minLevel, "第 $minLevel 级解锁：先把本级杀法与残局练熟")
+        }
+    }
 
     /** 题库中该等级的题量分布，用于 Hub 一句话概览。 */
-    fun bankSummary(all: List<Puzzle>, level: Int): String {
+    fun bankSummary(
+        all: List<Puzzle>,
+        level: Int,
+        overrides: Map<String, List<String>> = emptyMap(),
+    ): String {
         val course = of(level)
-        val covered = coveredCount(all, course)
+        val covered = coveredCount(all, course, overrides)
         val total = all.count { it.steps <= PuzzleBank.MAX_STEPS }
         return if (course.skills.any { it.bank != null }) {
             "题库共 $total 题，本级课程可练 $covered 题"
@@ -247,3 +318,6 @@ object Curriculum {
         }
     }
 }
+
+/** 模块解锁状态。 */
+data class ModuleUnlock(val unlocked: Boolean, val minLevel: Int, val reason: String)
