@@ -1,13 +1,17 @@
 package com.zfdang.chess.views
 
 import android.content.Intent
+import android.graphics.Typeface
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.zfdang.chess.GameActivity
 import com.zfdang.chess.R
@@ -20,6 +24,7 @@ import com.zfdang.chess.study.DailyRecipe
 import com.zfdang.chess.study.LevelModel
 import com.zfdang.chess.study.OpeningQuestions
 import com.zfdang.chess.study.ProgressTracker
+import com.zfdang.chess.study.Puzzle
 import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.PuzzleCategory
 import com.zfdang.chess.study.RecipeEngine
@@ -282,7 +287,7 @@ class DailyTrainingActivity : AppCompatActivity() {
         startActivity(Intent(this, PuzzleActivity::class.java))
     }
 
-    /** 中局战术：先选六个知识点，再按该知识点抽题（题量不足会标注并放宽步数）。 */
+    /** 中局战术：知识点之间用分隔线隔开，另给一个「随机出题」入口。 */
     private fun showTacticPicker() {
         if (!PuzzleBank.isAvailable(this)) {
             toast("题库尚未生成，请稍后再试。")
@@ -297,17 +302,99 @@ class DailyTrainingActivity : AppCompatActivity() {
             toast("中局战术题库还没准备好。")
             return
         }
-        val labels = entries.map { (motif, skill) ->
-            val count = all.count { SkillTags.matches(skill, it, overrides) }
-            val gap = if (count < Curriculum.TARGET_PER_SKILL) "（题库只有 $count 题）" else "$count 题"
-            "${motif.label}　$gap\n${motif.goal}"
-        }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        fun label(value: String, sizeSp: Float, color: Int, bold: Boolean = false) =
+            TextView(this).apply {
+                text = value
+                textSize = sizeSp
+                setTextColor(ContextCompat.getColor(this@DailyTrainingActivity, color))
+                if (bold) typeface = Typeface.DEFAULT_BOLD
+            }
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(2), dp(6), dp(6))
+        }
+        fun divider() {
+            content.addView(View(this).apply {
+                setBackgroundColor(ContextCompat.getColor(this@DailyTrainingActivity, R.color.ui_line))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1),
+                )
+            })
+        }
+        fun addRow(title: String, subtitle: String, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(12), dp(10), dp(12))
+                isClickable = true
+                isFocusable = true
+                val attr = TypedValue()
+                if (theme.resolveAttribute(android.R.attr.selectableItemBackground, attr, true)) {
+                    foreground = ContextCompat.getDrawable(this@DailyTrainingActivity, attr.resourceId)
+                }
+            }
+            row.addView(label(title, 15f, R.color.ui_ink, bold = true))
+            row.addView(label(subtitle, 12f, R.color.ui_muted).apply {
+                setPadding(0, dp(3), 0, 0)
+            })
+            row.setOnClickListener { onClick() }
+            content.addView(row)
+        }
+
+        val dialog = MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
-            .setTitle("中局战术 · 选一个知识点")
-            .setItems(labels) { _, which -> startTacticPractice(entries[which].second) }
+            .setTitle("中局战术 · 选知识点")
+            .setView(ScrollView(this).apply { addView(content) })
             .setNegativeButton("取消", null)
-            .show()
+            .create()
+
+        addRow("随机出题（六个知识点混合）", "每次按知识点轮转抽题，练综合判断") {
+            dialog.dismiss()
+            startRandomTacticPractice()
+        }
+        entries.forEach { (motif, skill) ->
+            divider()
+            val count = all.count { SkillTags.matches(skill, it, overrides) }
+            val note = if (count < Curriculum.TARGET_PER_SKILL) "题库只有 $count 题" else "$count 题"
+            addRow("${motif.label} · $note", motif.goal) {
+                dialog.dismiss()
+                startTacticPractice(skill)
+            }
+        }
+        dialog.show()
+    }
+
+    /** 随机出题：六个知识点轮流抽，避免题量大的主题把随机结果全占了。 */
+    private fun startRandomTacticPractice() {
+        val count = recipeItems(StudyModule.MIDDLEGAME, Curriculum.TARGET_PER_SKILL)
+        val overrides = store.loadSkillOverrides()
+        val all = PuzzleBank.load(this)
+        val pools = TacticMotifs.ALL.mapNotNull { motif -> Curriculum.tacticSkill(motif.id) }
+            .map { skill -> all.filter { SkillTags.matches(skill, it, overrides) }.shuffled() }
+            .filter { it.isNotEmpty() }
+        val picks = ArrayList<Puzzle>()
+        var round = 0
+        while (picks.size < count) {
+            var added = false
+            for (pool in pools) {
+                val puzzle = pool.getOrNull(round) ?: continue
+                if (picks.none { it.id == puzzle.id }) {
+                    picks.add(puzzle)
+                    added = true
+                    if (picks.size >= count) break
+                }
+            }
+            if (!added) break
+            round++
+        }
+        if (picks.isEmpty()) {
+            toast("中局战术题库还没准备好。")
+            return
+        }
+        StudySession.start(picks, StudySession.Mode.PRACTICE, StudyModule.MIDDLEGAME)
+        startActivity(Intent(this, PuzzleActivity::class.java))
     }
 
     private fun startTacticPractice(skill: CourseSkill) {
