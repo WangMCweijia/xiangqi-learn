@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>棋迹 · 第二轮图标方案（扁平朱红）</title>
+<style>
+  :root{
+    --bg:#F6EFDF; --paper:#FBF6EA; --card:#FFFDF7;
+    --red:#C9342A; --red2:#A82921; --ink:#241F1B; --muted:#7D7264; --line:#E4D8C3;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;background:
+      radial-gradient(900px 500px at 0% 0%, #FFF9EC 0%, transparent 55%),
+      var(--bg);
+    color:var(--ink);
+    font-family:"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    line-height:1.7;
+  }
+  .wrap{max-width:1140px;margin:0 auto;padding:52px 28px 80px}
+  .eyebrow{letter-spacing:.28em;font-size:12px;color:var(--red2)}
+  h1{font-family:"Noto Serif CJK SC","Songti SC",serif;font-size:54px;line-height:1.15;margin:12px 0 8px}
+  h1 span{color:var(--red)}
+  .lede{color:var(--muted);font-size:16px;max-width:780px;margin:0}
+  .lede b{color:var(--ink)}
+  .notes{display:flex;gap:12px;flex-wrap:wrap;margin:24px 0 36px}
+  .notes span{font-size:13px;background:#fff8e9;border:1px solid var(--line);border-radius:999px;padding:5px 13px;color:#6F6254}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:22px;display:flex;flex-direction:column;gap:15px;box-shadow:0 14px 34px rgba(120,90,46,.08)}
+  .card.pick{border-color:#E0B9A9;box-shadow:0 0 0 1px rgba(201,52,42,.22),0 16px 40px rgba(120,60,40,.12)}
+  .top{display:flex;gap:16px;align-items:center}
+  .icon{width:142px;height:142px;flex:0 0 142px;border-radius:32px;overflow:hidden;border:1px solid #EADFCB;background:var(--bg);box-shadow:0 10px 24px rgba(120,90,46,.14)}
+  .icon img{width:100%;height:100%;object-fit:cover;display:block}
+  .no{font-size:11px;letter-spacing:.18em;color:var(--red2)}
+  h2{font-family:"Noto Serif CJK SC",serif;font-size:23px;margin:3px 0 2px}
+  .kw{font-size:13px;color:var(--muted)}
+  .badge{display:inline-block;margin-top:8px;font-size:12px;color:#fff;background:var(--red);padding:3px 10px;border-radius:999px}
+  .desc{font-size:14.5px;color:#4C4339;margin:0}
+  .facts{display:grid;grid-template-columns:1fr 1fr;gap:9px;font-size:12.5px}
+  .facts div{background:#F9F2E3;border:1px solid #EFE3CE;border-radius:12px;padding:9px 11px;color:#5B5145}
+  .facts b{display:block;font-size:10.5px;letter-spacing:.12em;color:var(--muted);margin-bottom:3px;font-weight:600}
+  .sizes{display:flex;gap:14px;align-items:flex-end;border-top:1px dashed var(--line);padding-top:12px}
+  .sizes img{border-radius:22%;border:1px solid #EADFCB;display:block;background:var(--bg)}
+  .sizes .s48 img{width:48px;height:48px}
+  .sizes .s72 img{width:72px;height:72px}
+  .sizes span{display:block;font-size:11px;color:var(--muted);text-align:center;margin-top:4px}
+
+  .strip{margin-top:40px;background:var(--paper);border:1px solid var(--line);border-radius:22px;padding:24px 26px}
+  .strip h3{font-family:"Noto Serif CJK SC",serif;font-size:21px;margin:0 0 16px}
+  .row{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-end}
+  .row figure{margin:0;text-align:center}
+  .row img{border-radius:22%;border:1px solid #EADFCB;display:block;background:var(--bg)}
+  .row figcaption{font-size:11px;color:var(--muted);margin-top:5px}
+  .rec{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:20px}
+  .rec div{background:#fff;border:1px solid #EFE3CE;border-radius:14px;padding:13px 15px;font-size:13.5px;color:#5B5145}
+  .rec b{color:var(--ink)}
+  .old{margin-top:26px;font-size:13px;color:var(--muted)}
+  .old a{color:var(--red2)}
+  .foot{margin-top:28px;padding-top:14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">ROUND 2 · FLAT &amp; VERMILION</div>
+  <h1>棋迹<span>。</span>第二轮</h1>
+  <p class="lede">去掉水墨、印章、木纹和深色底，只保留<b>朱红 + 米白</b>。用最少的形状把「象棋」说清楚：一枚棋子、一个「帅」字、一条走过的路。</p>
+  <div class="notes">
+    <span>扁平几何</span><span>极简线条</span><span>朱红主色</span><span>48px 可读优先</span>
+  </div>
+
+  <div class="grid">
+
+    <article class="card pick">
+      <div class="top">
+        <div class="icon"><img src="14-general-trail.png" alt="帅·轨迹" /></div>
+        <div>
+          <div class="no">NO.14</div>
+          <h2>帅 · 轨迹</h2>
+          <div class="kw">棋子 + 走过的路</div>
+          <span class="badge">主推</span>
+        </div>
+      </div>
+      <p class="desc">一枚红子，棋子里的「帅」直接说明这是中国象棋；左下三点从远到近，是落子前走过的轨迹。棋与迹各占一半，没有多余装饰。</p>
+      <div class="facts">
+        <div><b>48px</b>字与红盘最稳，三点仍能看出方向</div>
+        <div><b>适合</b>launcher 主图标、通知小图标可出单色版</div>
+      </div>
+      <div class="sizes">
+        <div class="s48"><img src="14-general-trail.png" alt="" /><span>48 px</span></div>
+        <div class="s72"><img src="14-general-trail.png" alt="" /><span>72 px</span></div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="top">
+        <div class="icon"><img src="15-chess-trail.png" alt="棋·轨迹" /></div>
+        <div>
+          <div class="no">NO.15</div>
+          <h2>棋 · 轨迹</h2>
+          <div class="kw">品牌字 + 走过的路</div>
+        </div>
+      </div>
+      <p class="desc">同样的结构换成「棋」字：与 App 名「棋迹」的第一个字直接对应，品牌感更强；代价是笔画更密，小尺寸不如「帅」干净。</p>
+      <div class="facts">
+        <div><b>48px</b>可读，但字内空隙比「帅」小</div>
+        <div><b>适合</b>启动页、品牌物料、图标备选</div>
+      </div>
+      <div class="sizes">
+        <div class="s48"><img src="15-chess-trail.png" alt="" /><span>48 px</span></div>
+        <div class="s72"><img src="15-chess-trail.png" alt="" /><span>72 px</span></div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="top">
+        <div class="icon"><img src="19-general-pure.png" alt="帅·纯子" /></div>
+        <div>
+          <div class="no">NO.19</div>
+          <h2>帅 · 纯子</h2>
+          <div class="kw">最少的元素</div>
+        </div>
+      </div>
+      <p class="desc">只留一枚棋子，连轨迹都去掉。最安静、最耐看，放在任何桌面都不抢眼；「迹」交给启动页和品牌物料去讲。</p>
+      <div class="facts">
+        <div><b>48px</b>最清晰，没有任何会糊的细节</div>
+        <div><b>适合</b>长期使用的 launcher 图标</div>
+      </div>
+      <div class="sizes">
+        <div class="s48"><img src="19-general-pure.png" alt="" /><span>48 px</span></div>
+        <div class="s72"><img src="19-general-pure.png" alt="" /><span>72 px</span></div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="top">
+        <div class="icon"><img src="18-red-inverse.png" alt="朱红反白" /></div>
+        <div>
+          <div class="no">NO.18</div>
+          <h2>朱红 · 反白</h2>
+          <div class="kw">满底红 / 强对比</div>
+        </div>
+      </div>
+      <p class="desc">整块朱红铺满，米白棋子反白。这是应用商店里最容易被看见的一类图标，代价是桌面上一片红，久看略吵。</p>
+      <div class="facts">
+        <div><b>48px</b>对比最强，红底白子很好认</div>
+        <div><b>适合</b>商店首图、活动版图标、启动页</div>
+      </div>
+      <div class="sizes">
+        <div class="s48"><img src="18-red-inverse.png" alt="" /><span>48 px</span></div>
+        <div class="s72"><img src="18-red-inverse.png" alt="" /><span>72 px</span></div>
+      </div>
+    </article>
+
+  </div>
+
+  <section class="strip">
+    <h3>48px 横向对比</h3>
+    <div class="row">
+      <figure><img src="14-general-trail.png" width="48" height="48" alt="" /><figcaption>14 帅·轨迹</figcaption></figure>
+      <figure><img src="15-chess-trail.png" width="48" height="48" alt="" /><figcaption>15 棋·轨迹</figcaption></figure>
+      <figure><img src="19-general-pure.png" width="48" height="48" alt="" /><figcaption>19 帅·纯子</figcaption></figure>
+      <figure><img src="18-red-inverse.png" width="48" height="48" alt="" /><figcaption>18 红底反白</figcaption></figure>
+      <figure><img src="14-general-trail.png" width="96" height="96" alt="" /><figcaption>14 @96</figcaption></figure>
+      <figure><img src="19-general-pure.png" width="96" height="96" alt="" /><figcaption>19 @96</figcaption></figure>
+    </div>
+    <div class="rec">
+      <div><b>想同时讲「棋」和「迹」</b>：14 帅·轨迹，主推。</div>
+      <div><b>想强调品牌名</b>：15 棋·轨迹，但小尺寸略挤。</div>
+      <div><b>想最耐看</b>：19 帅·纯子，最干净。</div>
+      <div><b>想在商店里跳出来</b>：18 红底反白。</div>
+    </div>
+  </section>
+
+  <p class="old">上一轮的水墨 / 印章 / 木纹方案仍保留在 <a href="index.html">index.html</a>，仅作对照。</p>
+  <div class="foot">确定方向后，我可以继续微调比例、出浅色/深色两套，并生成 Android 自适应图标（前景 / 背景 / 单色三层）与各密度 mipmap。</div>
+</div>
+</body>
+</html>
