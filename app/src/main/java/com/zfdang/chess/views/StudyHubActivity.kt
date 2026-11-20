@@ -16,6 +16,7 @@ import androidx.appcompat.content.res.AppCompatResources
 import com.zfdang.chess.GameActivity
 import com.zfdang.chess.R
 import com.zfdang.chess.Settings
+import com.zfdang.chess.study.Curriculum
 import com.zfdang.chess.study.DailyEvaluator
 import com.zfdang.chess.study.DailyRecipe
 import com.zfdang.chess.study.LevelCalibrator
@@ -26,6 +27,7 @@ import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.PuzzleCategory
 import com.zfdang.chess.study.ProgressTracker
 import com.zfdang.chess.study.RecipeEngine
+import com.zfdang.chess.study.SkillDomain
 import com.zfdang.chess.study.StudyModule
 import com.zfdang.chess.study.StudySession
 import com.zfdang.chess.study.StudyStore
@@ -49,6 +51,7 @@ class StudyHubActivity : AppCompatActivity() {
         findViewById<Button>(R.id.hub_back).setOnClickListener { finish() }
         findViewById<Button>(R.id.hub_assess).setOnClickListener { startAssessment() }
         findViewById<Button>(R.id.hub_self_claim).setOnClickListener { showSelfClaimDialog() }
+        findViewById<Button>(R.id.hub_course).setOnClickListener { showCourse() }
         findViewById<Button>(R.id.hub_mate).setOnClickListener { startMatePractice() }
         findViewById<Button>(R.id.hub_review).setOnClickListener { showErrorBook() }
         findViewById<Button>(R.id.hub_midgame).setOnClickListener {
@@ -221,9 +224,20 @@ class StudyHubActivity : AppCompatActivity() {
             }
         }
 
+        // 本级课程入口：直接显示"这一级学什么、题库能练多少"，点击看完整技能表。
+        val course = Curriculum.of(level)
+        val bank = PuzzleBank.load(this)
+        val covered = Curriculum.coveredCount(bank, course)
+        findViewById<Button>(R.id.hub_course).text =
+            "本级课程　 →\n${course.stage.label}阶段：${course.skills.size} 项技能，题库可练 $covered 题"
+
         // 题库可用性提示。
         findViewById<TextView>(R.id.hub_bank_hint).text =
-            if (PuzzleBank.isAvailable(this)) "题库共 ${PuzzleBank.puzzleCount(this)} 题" else "题库尚未生成（流水线构建中）"
+            if (PuzzleBank.isAvailable(this)) {
+                Curriculum.bankSummary(bank, level)
+            } else {
+                "题库尚未生成（流水线构建中）"
+            }
     }
 
     /** 下方入口顺序跟随今日配方的模块顺序。 */
@@ -669,6 +683,55 @@ class StudyHubActivity : AppCompatActivity() {
             }
         }
         askNext()
+    }
+
+    /**
+     * 本级课程：只读展示"这一级该学什么"，并标出题库能练多少题。
+     *
+     * P1 不设晋级门槛：课程表先把方向说清楚，训练入口与配方暂不变；
+     * 题库没有的领域明确写"内容建设中"，不拿杀法题硬凑。
+     */
+    private fun showCourse() {
+        val level = store.loadLevel().coerceAtLeast(LevelModel.MIN_LEVEL)
+        val course = Curriculum.of(level)
+        val bank = PuzzleBank.load(this)
+        val inventory = Curriculum.inventory(bank, course)
+
+        val body = StringBuilder()
+        body.append("【${course.level} 级 · ${course.stage.label}】${LevelModel.title(course.level)}\n")
+        body.append(course.focus).append("\n\n")
+        body.append("本阶段怎么学\n").append(course.stage.method).append("\n\n")
+        body.append("本级技能\n")
+        inventory.skills.forEach { item ->
+            val skill = item.skill
+            val status = when {
+                skill.domain == SkillDomain.OPENING -> "开局常识 ${item.available} 道"
+                skill.bank != null && item.available > 0 -> "题库可练 ${item.available} 题"
+                skill.bank != null -> "题库暂无对应题目"
+                else -> "内容建设中"
+            }
+            body.append("· ${skill.domain.label} · ${skill.name}　[$status]\n")
+            body.append("　${skill.goal}\n")
+        }
+        body.append("\n题库题按连杀步数与子力数自动归类，同一题可能计入多个技能；\n")
+        body.append("“内容建设中”的技能会在后续版本补充对应题库。")
+
+        val density = resources.displayMetrics.density
+        val padding = (20 * density).toInt()
+        val text = TextView(this).apply {
+            this.text = body.toString()
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
+            setLineSpacing(0f, 1.25f)
+            setPadding(padding, (8 * density).toInt(), padding, (8 * density).toInt())
+            setTextIsSelectable(true)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("本级课程")
+            .setView(android.widget.ScrollView(this).apply { addView(text) })
+            .setPositiveButton("知道了", null)
+            .show()
     }
 
     /**
