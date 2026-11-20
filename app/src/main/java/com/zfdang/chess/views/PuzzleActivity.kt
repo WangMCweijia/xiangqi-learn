@@ -27,6 +27,7 @@ import com.zfdang.chess.study.PuzzleJudge
 import com.zfdang.chess.study.ProgressTracker
 import com.zfdang.chess.study.RecipeEngine
 import com.zfdang.chess.study.ReviewCoach
+import com.zfdang.chess.study.SkillAttribution
 import com.zfdang.chess.study.StudyModule
 import com.zfdang.chess.study.StudySession
 import com.zfdang.chess.study.StudyStore
@@ -524,12 +525,27 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         } else {
             PuzzleBank.moduleFor(puzzle)
         }
-        var state = ProgressTracker.recordAnswer(store.loadProgress(), module, correct, today, puzzleId)
-        // 课程页按技能开练：同步写回技能掌握度（晋级门槛的数据来源）。
-        StudySession.skillId?.let { skillId ->
-            state = ProgressTracker.recordSkillAnswer(state, skillId, correct, today)
-        }
+        val state = ProgressTracker.recordAnswer(
+            store.loadProgress(), module, correct, today, puzzleId,
+            skillIds = skillIdsFor(puzzle, module),
+        )
         store.saveProgress(state)
+    }
+
+    /**
+     * 知识点归因：课程页按技能开练时用会话指定的技能，
+     * 普通训练按题库标签反查；PLAY 不归技能（实战走 GameRecord 诊断）。
+     */
+    private fun skillIdsFor(puzzle: Puzzle, module: StudyModule): List<String> {
+        StudySession.skillId?.let { return listOf(it) }
+        if (module == StudyModule.PLAY) return emptyList()
+        val store = StudyStore(this)
+        return SkillAttribution.skillsFor(
+            puzzle,
+            store.loadLevel(),
+            module,
+            store.loadSkillOverrides(),
+        )
     }
 
     private fun revealSolution() {

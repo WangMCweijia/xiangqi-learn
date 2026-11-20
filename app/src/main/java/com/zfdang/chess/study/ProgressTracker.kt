@@ -39,6 +39,14 @@ data class LevelChange(
     val note: String = "",
 )
 
+/** 某个模块 / 技能在一天里的答题数与答对数。 */
+data class DayCount(val answered: Int = 0, val correct: Int = 0) {
+    val accuracy: Double? get() = if (answered == 0) null else correct.toDouble() / answered
+
+    fun plus(correct: Boolean): DayCount =
+        DayCount(answered + 1, this.correct + if (correct) 1 else 0)
+}
+
 /** 单日练习统计：用于"每天给一次棋力评估"，不用每次重新测评。 */
 data class DailyStat(
     val day: Long,
@@ -47,9 +55,17 @@ data class DailyStat(
     val games: Int = 0,
     /** 实战得分累加（胜 1 / 和 0.5 / 负 0）。 */
     val score: Double = 0.0,
+    /** 今日各模块答题数 / 答对数（key = StudyModule.name），用于诊断今日完成率。 */
+    val modules: Map<String, DayCount> = emptyMap(),
+    /** 今日各技能答题数 / 答对数（key = CourseSkill.id），精确到知识点。 */
+    val skills: Map<String, DayCount> = emptyMap(),
 ) {
     fun accuracy(): Double? = if (answered == 0) null else correct.toDouble() / answered
     fun winRate(): Double? = if (games == 0) null else score / games
+
+    fun module(module: StudyModule): DayCount? = modules[module.name]
+
+    fun skill(skillId: String): DayCount? = skills[skillId]
 }
 
 /** 单项技能的答题记录：最近若干题的滚动结果 + 练过的日期（用于"至少练过两天"）。 */
@@ -89,6 +105,8 @@ data class ProgressState(
     val wrongBook: List<WrongItem> = emptyList(),
     /** 实战最近 10 盘（1.0 胜 / 0.5 和 / 0.0 负）。 */
     val recentGames: List<Double> = emptyList(),
+    /** 最近实战诊断记录（最多 20 盘，含阶段损失与失误类型）。 */
+    val gameRecords: List<GameRecord> = emptyList(),
     /** 棋力变化时间线（按日期升序，至少保留最近一年）。 */
     val levelHistory: List<LevelChange> = emptyList(),
     /** 逐日练习统计（按日期升序，至少保留最近一年）。 */
@@ -130,12 +148,16 @@ object ProgressTracker {
     /** 逐日统计保留天数：至少一年。 */
     const val MAX_DAILY_LOG = 400
 
+    /** 实战诊断记录保留盘数。 */
+    const val MAX_GAME_RECORDS = 20
+
     fun recordAnswer(
         state: ProgressState,
         module: StudyModule,
         correct: Boolean,
         epochDay: Long,
         puzzleId: String? = null,
+        skillIds: List<String> = emptyList(),
     ): ProgressState {
         val list = (state.recentAnswers[module] ?: emptyList()) + correct
         val trimmed = list.takeLast(WINDOW)
@@ -150,15 +172,35 @@ object ProgressTracker {
         } else {
             state.wrongBook
         }
+        // 知识点归因：答一题就把结果写进对应技能（课程页按技能开练时由会话指定，
+        // 普通训练由 SkillAttribution 按标签反查），并落到当天逐技能统计里。
+        var skills = state.skills
+        for (skillId in skillIds.distinct()) {
+            skills = skills + (skillId to appendSkillLog(skills[skillId], correct, epochDay))
+        }
         return state.copy(
             recentAnswers = state.recentAnswers + (module to trimmed),
+            skills = skills,
             reviewQueue = queue,
             wrongBook = wrongBook,
             dailyLog = updateDaily(state.dailyLog, epochDay) {
-                it.copy(answered = it.answered + 1, correct = it.correct + if (correct) 1 else 0)
+                it.copy(
+                    answered = it.answered + 1,
+                    correct = it.correct + if (correct) 1 else 0,
+                    modules = it.modules + (module.name to (it.modules[module.name] ?: DayCount()).plus(correct)),
+                    skills = skillIds.distinct().fold(it.skills) { acc, id ->
+                        acc + (id to (acc[id] ?: DayCount()).plus(correct))
+                    },
+                )
             },
         )
     }
+
+    private fun appendSkillLog(old: SkillLog?, correct: Boolean, epochDay: Long): SkillLog =
+        SkillLog(
+            recent = ((old?.recent ?: emptyList()) + correct).takeLast(SkillMastery.WINDOW),
+            days = ((old?.days ?: emptyList()) + epochDay).distinct().takeLast(60),
+        )
 
     /**
      * 记录一次技能练习结果（课程页按技能开练时调用）。
@@ -170,12 +212,14 @@ object ProgressTracker {
         correct: Boolean,
         epochDay: Long,
     ): ProgressState {
-        val old = state.skills[skillId] ?: SkillLog()
-        val log = SkillLog(
-            recent = (old.recent + correct).takeLast(SkillMastery.WINDOW),
-            days = (old.days + epochDay).distinct().takeLast(60),
+        return state.copy(
+            skills = state.skills + (skillId to appendSkillLog(state.skills[skillId], correct, epochDay)),
+            dailyLog = updateDaily(state.dailyLog, epochDay) {
+                it.copy(
+                    skills = it.skills + (skillId to (it.skills[skillId] ?: DayCount()).plus(correct)),
+                )
+            },
         )
-        return state.copy(skills = state.skills + (skillId to log))
     }
 
     /** 在长期错题账本里累加一次错误；同一题只保留一条记录。 */
@@ -263,6 +307,10 @@ object ProgressTracker {
                 it.copy(games = it.games + 1, score = it.score + result)
             },
         )
+
+    /** 追加一盘实战诊断记录（只存摘要，不存完整着法树），最多保留 20 盘。 */
+    fun recordGameRecord(state: ProgressState, record: GameRecord): ProgressState =
+        state.copy(gameRecords = (state.gameRecords + record).takeLast(MAX_GAME_RECORDS))
 
     /**
      * 追加一条棋力变化记录（等级本身由 StudyStore 保存）。

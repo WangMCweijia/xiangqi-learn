@@ -27,6 +27,8 @@ import com.zfdang.chess.study.OpeningQuestion
 import com.zfdang.chess.study.OpeningQuestions
 import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.RecipeEngine
+import com.zfdang.chess.study.SkillDiagnosis
+import com.zfdang.chess.study.SkillDiagnosisEngine
 import com.zfdang.chess.study.SkillDomain
 import com.zfdang.chess.study.StudyModule
 import com.zfdang.chess.study.StudySession
@@ -45,6 +47,9 @@ class CourseActivity : AppCompatActivity() {
     private lateinit var skillsBox: LinearLayout
     private var level: Int = 0
     private var course: CourseLevel = Curriculum.of(LevelModel.MIN_LEVEL)
+
+    /** 逐技能诊断（近 7 日 / 今日 / 错题），随课程一起渲染。 */
+    private var diagnoses: Map<String, SkillDiagnosis> = emptyMap()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,6 +96,14 @@ class CourseActivity : AppCompatActivity() {
         val gate = CourseProgress.levelGate(state, level, level, verified)
         val statuses = CourseProgress.statuses(state, course, all, OpeningQuestions.count(), overrides)
         val covered = Curriculum.coveredCount(all, course, overrides)
+        diagnoses = SkillDiagnosisEngine.diagnose(
+            state = state,
+            level = level,
+            today = LocalDate.now().toEpochDay(),
+            all = all,
+            overrides = overrides,
+            openingCount = OpeningQuestions.count(),
+        ).diagnoses.associateBy { it.skill.id }
 
         findViewById<TextView>(R.id.course_title).text =
             "${course.level} 级 · ${course.stage.label} · ${LevelModel.title(course.level)}"
@@ -173,6 +186,17 @@ class CourseActivity : AppCompatActivity() {
             )
             setPadding(0, 0, 0, dp(6))
         })
+        // 精确到知识点的近期数据：近 7 日练了多少、今天练了多少、累计错题多少。
+        diagnoses[status.skill.id]?.let { diag ->
+            val weekRate = diag.week.accuracy?.let { "${(it * 100).toInt()}%" } ?: "—"
+            row.addView(TextView(this).apply {
+                text = "近 7 日 ${diag.week.answered} 题（正确率 $weekRate） · " +
+                    "今日 ${diag.today.answered} 题 · 错题 ${diag.wrongCount}"
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(context, R.color.ui_muted))
+                setPadding(0, 0, 0, dp(6))
+            })
+        }
 
         val canPractice = status.skill.domain == SkillDomain.OPENING || status.available > 0
         row.addView(MaterialButton(this).apply {

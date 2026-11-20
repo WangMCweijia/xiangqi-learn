@@ -1,0 +1,183 @@
+package com.zfdang.chess.study
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 练习 + 实战双轨诊断（纯逻辑，不依赖 Android）。 */
+class SkillDiagnosisTest {
+
+    private val lv = 5
+
+    private fun log(correct: Int, total: Int, days: List<Long>): SkillLog =
+        SkillLog(recent = List(total) { it < correct }, days = days)
+
+    /** 5 级全部技能默认达标，只留下需要测试的那一项。 */
+    private fun masteredState(except: String? = null): ProgressState {
+        val skills = Curriculum.of(lv).skills.mapNotNull { skill ->
+            if (skill.domain == SkillDomain.THEORY) return@mapNotNull null
+            if (skill.id == except) return@mapNotNull null
+            skill.id to log(correct = 10, total = 10, days = listOf(1L, 2L))
+        }.toMap()
+        return ProgressState(skills = skills)
+    }
+
+    private fun diagnose(
+        state: ProgressState,
+        today: Long = 10L,
+        done: Map<StudyModule, Int> = emptyMap(),
+    ) = SkillDiagnosisEngine.diagnose(
+        state = state,
+        level = lv,
+        today = today,
+        all = emptyList(),
+        openingCount = 20,
+        plannedItems = mapOf(StudyModule.MIDDLEGAME to 8),
+        doneItems = done,
+        budgetMinutes = 30,
+        dueReviewCount = 4,
+    )
+
+    @Test
+    fun `bottleneck is ranked before consolidate and becomes focus`() {
+        var state = masteredState(except = "tactics-3")
+        state = state.copy(
+            skills = state.skills +
+                ("tactics-3" to log(correct = 4, total = 10, days = listOf(1L))),
+        )
+        val plan = diagnose(state)
+        assertEquals("tactics-3", plan.focus?.skill?.id)
+        assertEquals(SkillState.BOTTLENECK, plan.focus?.state)
+        // 主攻题量按预算走：30 分钟 → 8 题，先做至多 3 道到期错题。
+        assertEquals(8, plan.budget)
+        assertEquals(3, plan.reviewCount)
+        assertEquals(5, plan.newCount)
+        assertEquals(25, plan.minutes)
+    }
+
+    @Test
+    fun `content in progress never becomes focus`() {
+        // 理论上没有题库 / 没有开局内容，但本级没有 theory 技能，这里只验证排序里不出现内容建设中的技能。
+        val plan = diagnose(masteredState())
+        assertNull(plan.focus)
+        assertTrue(plan.headline.contains("晋级"))
+    }
+
+    @Test
+    fun `today passes only when target completed and module accuracy reaches 75 percent`() {
+        var state = masteredState(except = "tactics-3")
+        state = state.copy(
+            skills = state.skills + ("tactics-3" to log(correct = 4, total = 10, days = listOf(1L))),
+            dailyLog = listOf(
+                DailyStat(
+                    day = 10L,
+                    answered = 8,
+                    correct = 7,
+                    modules = mapOf(StudyModule.MIDDLEGAME.name to DayCount(8, 7)),
+                    skills = mapOf("tactics-3" to DayCount(8, 7)),
+                ),
+            ),
+        )
+        val passed = diagnose(state, done = mapOf(StudyModule.MIDDLEGAME to 8))
+        assertTrue(passed.todayPassed == true)
+        assertEquals(8, passed.todayAnswered)
+        assertEquals(8, passed.todayDone)
+
+        val failed = diagnose(
+            state.copy(
+                dailyLog = listOf(
+                    DailyStat(
+                        day = 10L,
+                        answered = 8,
+                        correct = 5,
+                        modules = mapOf(StudyModule.MIDDLEGAME.name to DayCount(8, 5)),
+                    ),
+                ),
+            )
+        )
+        assertFalse(failed.todayPassed == true)
+    }
+
+    @Test
+    fun `insufficient samples do not claim a bottleneck`() {
+        var state = masteredState(except = "tactics-3")
+        state = state.copy(
+            skills = state.skills + ("tactics-3" to log(correct = 2, total = 4, days = listOf(1L))),
+        )
+        assertEquals(SkillState.INSUFFICIENT, diagnose(state).focus?.state)
+    }
+
+    @Test
+    fun `budget follows the daily time setting`() {
+        assertEquals(6, SkillDiagnosisEngine.budgetFor(15))
+        assertEquals(8, SkillDiagnosisEngine.budgetFor(30))
+        assertEquals(12, SkillDiagnosisEngine.budgetFor(45))
+    }
+
+    @Test
+    fun `practice strong but play weak reports conversion defect`() {
+        var state = masteredState(except = "tactics-3")
+        state = state.copy(
+            recentAnswers = mapOf(StudyModule.MATE to List(10) { true }),
+            recentGames = listOf(0.0, 0.0, 0.0, 0.5),
+            skills = state.skills + ("tactics-3" to log(4, 10, listOf(1L))),
+        )
+        val plan = diagnose(state)
+        assertTrue(plan.dualTrack.contains("转化缺陷"))
+    }
+
+    @Test
+    fun `game record attributes losses to the right phase`() {
+        val record = GameDiagnosis.analyze(
+            humanRed = true,
+            result = 0.0,
+            day = 10L,
+            opponentTier = "初级",
+            opponentLevel = 6,
+            userLevel = 5,
+            scores = listOf(0f, 2f, 2f, -1f),
+            pieces = listOf(32, 32, 32, 32),
+            finalFen = "",
+        )
+        assertEquals(1, record.blunders)
+        assertEquals(3.0, record.openingLoss, 0.001)
+        assertEquals(0.0, record.middlegameLoss, 0.001)
+    }
+
+    @Test
+    fun `conversion failure is flagged when endgame edge is wasted`() {
+        val record = GameDiagnosis.analyze(
+            humanRed = true,
+            result = 0.5,
+            day = 1L,
+            opponentTier = "初级",
+            opponentLevel = 6,
+            userLevel = 6,
+            scores = listOf(0f, 2f, 0f),
+            pieces = listOf(32, 32, 8),
+            finalFen = "",
+        )
+        assertTrue(record.conversionFailure)
+    }
+
+    @Test
+    fun `difficulty mismatch requires three recent games two levels up`() {
+        val record = GameRecord(
+            day = 1L,
+            result = 0.0,
+            opponentTier = "中级",
+            opponentLevel = 8,
+            userLevel = 5,
+            moves = 40,
+            finalFen = "",
+            openingLoss = 2.0,
+        )
+        val summary = GameDiagnosis.summarize(listOf(record, record, record))
+        assertTrue(summary.difficultyMismatch)
+        assertTrue(summary.text.isNotEmpty())
+        assertNotNull(summary.worstPhase)
+    }
+}

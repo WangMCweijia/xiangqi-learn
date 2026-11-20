@@ -23,6 +23,8 @@ import com.zfdang.chess.study.OpeningQuestions
 import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.ProgressTracker
 import com.zfdang.chess.study.RecipeEngine
+import com.zfdang.chess.study.SkillAttribution
+import com.zfdang.chess.study.SkillDiagnosisEngine
 import com.zfdang.chess.study.StrengthProfile
 import com.zfdang.chess.study.StudyModule
 import com.zfdang.chess.study.StudySession
@@ -57,6 +59,10 @@ class StudyHubActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.hub_review).setOnClickListener { showErrorBook() }
         findViewById<Button>(R.id.hub_level_history).setOnClickListener { showLevelHistory() }
+        // 方案卡上的"按方案开练"直接进每日训练页（那里按主攻技能选题）。
+        findViewById<Button>(R.id.hub_plan_start).setOnClickListener {
+            startActivity(Intent(this, DailyTrainingActivity::class.java))
+        }
         // 定级不是一次性的：棋力会变，配方也要跟着变，所以随时允许重新测评。
         findViewById<Button>(R.id.hub_reassess).setOnClickListener { confirmReassess() }
     }
@@ -97,7 +103,10 @@ class StudyHubActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
             .setTitle("$moduleLabel 本次小结")
-            .setMessage("完成 $total 题，答对 $correct 题（正确率 $rate%）。")
+            .setMessage(
+                "完成 $total 题，答对 $correct 题（正确率 $rate%）。\n" +
+                    "通过线 75%：${if (rate >= 75) "通过" else "未通过，建议再练 3 题"}"
+            )
             .setPositiveButton("好") { _, _ -> }
             .setCancelable(true)
             .show()
@@ -118,6 +127,7 @@ class StudyHubActivity : AppCompatActivity() {
             dailyCard.visibility = LinearLayout.GONE
             findViewById<LinearLayout>(R.id.hub_course_card).visibility = LinearLayout.GONE
             findViewById<LinearLayout>(R.id.hub_review_card).visibility = LinearLayout.GONE
+            findViewById<LinearLayout>(R.id.hub_plan_card).visibility = LinearLayout.GONE
             reassess.visibility = LinearLayout.GONE
             return
         }
@@ -136,10 +146,29 @@ class StudyHubActivity : AppCompatActivity() {
 
         // 每日训练入口摘要：配方在每日训练页里展开，这里只给总量与完成度。
         val evaluation = DailyEvaluator.evaluate(progress, today)
-        val weakest = StrengthProfile.weakest(progress)
+        val bank = PuzzleBank.load(this)
+        val overrides = store.loadSkillOverrides()
         val budgetMinutes = store.loadBudget()
+        val dueCount = ProgressTracker.dueReviews(progress, today)
+        // 先做一次不带配方题量的诊断：只为了拿到主攻技能，生成带主攻标注的配方。
+        val prePlan = SkillDiagnosisEngine.diagnose(
+            state = progress,
+            level = level,
+            today = today,
+            all = bank,
+            overrides = overrides,
+            openingCount = OpeningQuestions.count(),
+            plannedItems = emptyMap(),
+            doneItems = store.loadRecipeDone(today),
+            budgetMinutes = budgetMinutes,
+            dueReviewCount = dueCount,
+        )
+        val focusSkill = prePlan.focus?.skill
+        val focusModule = prePlan.focus?.module
         val cached = store.loadRecipe(today)?.takeIf {
-            store.loadRecipeBudget() == budgetMinutes && it.trend == evaluation.trend && it.weakest == weakest
+            store.loadRecipeBudget() == budgetMinutes &&
+                it.trend == evaluation.trend &&
+                it.focusSkillId == focusSkill?.id
         }
         val todayRecipe = cached ?: run {
             RecipeEngine.generate(
@@ -147,17 +176,47 @@ class StudyHubActivity : AppCompatActivity() {
                 budgetMinutes = budgetMinutes,
                 moduleTiers = store.loadTiers(),
                 errorRates = StudyModule.values().mapNotNull { m -> progress.errorRate(m)?.let { m to it } }.toMap(),
-                dueReviewCount = ProgressTracker.dueReviews(progress, today),
+                dueReviewCount = dueCount,
                 trend = evaluation.trend,
-                weakest = weakest,
+                focusSkillId = focusSkill?.id,
+                focusModule = focusModule,
+                focusLabel = focusSkill?.name ?: "",
             ).also { store.saveRecipe(today, it, budgetMinutes) }
         }
         findViewById<Button>(R.id.hub_daily).text = "每日训练　 →\n" + dailyHeadline(todayRecipe, today)
         findViewById<TextView>(R.id.hub_daily_summary).text = dailyDetail(todayRecipe)
 
+        // 方案卡：拿真实配方题量再诊断一次，才能算"今日是否通过"。
+        val plan = SkillDiagnosisEngine.diagnose(
+            state = progress,
+            level = level,
+            today = today,
+            all = bank,
+            overrides = overrides,
+            openingCount = OpeningQuestions.count(),
+            plannedItems = todayRecipe.tasks.associate { it.module to it.items },
+            doneItems = store.loadRecipeDone(today),
+            budgetMinutes = budgetMinutes,
+            dueReviewCount = dueCount,
+        )
+        findViewById<LinearLayout>(R.id.hub_plan_card).visibility = LinearLayout.VISIBLE
+        findViewById<TextView>(R.id.hub_plan_headline).text = plan.headline
+        findViewById<TextView>(R.id.hub_plan_body).text = buildString {
+            val showFocusLine = plan.focus != null
+            if (showFocusLine) {
+                append(plan.focusLine)
+                append("\n")
+            }
+            append(plan.steps.joinToString("\n"))
+            if (plan.gameNote.isNotEmpty()) {
+                append("\n\n")
+                append(plan.gameNote)
+            }
+        }
+        findViewById<TextView>(R.id.hub_plan_pass).text = SkillDiagnosisEngine.todayPassText(plan)
+
         // 错题本：常驻入口，只要有错题就能看到，点进去按模块立即重做。
         val reviewItems = ProgressTracker.allReviewItems(progress)
-        val dueCount = ProgressTracker.dueReviews(progress, today)
         findViewById<Button>(R.id.hub_review).apply {
             visibility = View.VISIBLE
             text = if (reviewItems.isEmpty()) {
@@ -172,8 +231,6 @@ class StudyHubActivity : AppCompatActivity() {
 
         // 本级课程入口：直接显示"这一级学什么、达标几项、题库能练多少"，点击进课程页。
         val course = Curriculum.of(level)
-        val bank = PuzzleBank.load(this)
-        val overrides = store.loadSkillOverrides()
         val covered = Curriculum.coveredCount(bank, course, overrides)
         val gateText = when {
             gate.state == CourseProgress.LevelState.CURRENT_READY -> "可参加晋级测试"
@@ -407,12 +464,20 @@ class StudyHubActivity : AppCompatActivity() {
         store.saveVerifiedLevel(level)
         // 首测成绩直接作为初始滚动窗口，供配方引擎参考。
         // 带上题号：测评里做错的杀法题也要进错题本，否则这些题永远不再出现。
+        val bank = PuzzleBank.load(this)
+        val overrides = store.loadSkillOverrides()
         StudySession.puzzles.take(StudySession.results.size)
-            .zip(StudySession.results) { puzzle, ok -> puzzle.id to ok }
-            .forEach { (id, ok) ->
-                state = ProgressTracker.recordAnswer(state, StudyModule.MATE, ok, today, id)
+            .zip(StudySession.results) { puzzle, ok -> puzzle to ok }
+            .forEach { (puzzle, ok) ->
+                state = ProgressTracker.recordAnswer(
+                    state, StudyModule.MATE, ok, today, puzzle.id,
+                    skillIds = SkillAttribution.skillsFor(puzzle, level, StudyModule.MATE, overrides),
+                )
             }
-        state = ProgressTracker.recordAnswer(state, StudyModule.OPENING, openingCorrect == 1, today, q.id)
+        state = ProgressTracker.recordAnswer(
+            state, StudyModule.OPENING, openingCorrect == 1, today, q.id,
+            skillIds = SkillAttribution.openingSkillId(level)?.let { listOf(it) } ?: emptyList(),
+        )
         store.saveProgress(state)
         MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
