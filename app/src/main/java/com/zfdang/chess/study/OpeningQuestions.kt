@@ -89,6 +89,9 @@ object OpeningQuestions {
     private val BANK: List<OpeningQuestion> =
         BANK_RAW.mapIndexed { index, q -> q.copy(id = "opening-%02d".format(index + 1)) }
 
+    /** 题库题量（课程盘点用）。 */
+    fun count(): Int = BANK.size
+
     /** 按题号取题（错题本重做用）。 */
     fun byId(id: String): OpeningQuestion? = BANK.firstOrNull { it.id == id }
 
