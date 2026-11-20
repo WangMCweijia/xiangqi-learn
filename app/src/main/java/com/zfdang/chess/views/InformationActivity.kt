@@ -36,7 +36,7 @@ class InformationActivity : AppCompatActivity() {
             expandedSections[it.removePrefix("section:")] = savedInstanceState.getBoolean(it)
         }
         val page = intent.getStringExtra(EXTRA_PAGE) ?: HELP
-        val title = when (page) { ABOUT -> "关于象棋鱼"; PRIVACY -> "隐私政策"; else -> "使用帮助" }
+        val title = when (page) { ABOUT -> "关于棋迹"; PRIVACY -> "隐私政策"; else -> "使用帮助" }
         findViewById<TextView>(R.id.information_title).text = title
         when (page) { ABOUT -> about(); PRIVACY -> privacy(); else -> help() }
     }
@@ -149,7 +149,7 @@ class InformationActivity : AppCompatActivity() {
         link("反馈问题", "$PROJECT/issues")
     }
     private fun about() {
-        heading("象棋鱼", "CHESS FISH\n开源免费的中国象棋学习工具")
+        heading("棋迹", "QI JI\n开源免费的中国象棋学习工具")
         card("一局棋，慢慢来。", "与皮卡鱼引擎过招，查看候选着法与局势评估，或打开一份棋谱重温好棋。", "intro")
         card("版本信息", "应用版本  ${BuildConfig.VERSION_NAME} · ${BuildConfig.VERSION_CODE}\n皮卡鱼引擎与 NNUE  ${EngineAssets.VERSION}", "version")
         card("开源与致谢", "由 zfdang 维护。\n\n象棋引擎来自 Pikafish；引擎通信代码基于 DroidFish。感谢开源项目与贡献者。源代码及相关许可可在项目仓库中查看。", "credits")

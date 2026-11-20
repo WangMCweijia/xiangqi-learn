@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">象棋鱼</string>
+    <string name="app_name">棋迹</string>
     <string name="title_activity_play">游戏活动</string>
     <string name="dummy_button">虚拟按钮</string>
     <string name="dummy_content">虚拟\n内容</string>
