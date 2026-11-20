@@ -55,7 +55,8 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/daily_mate"
             android:layout_width="match_parent"
-            android:layout_height="88dp"
+            android:layout_height="wrap_content"
+            android:minHeight="88dp"
             android:layout_marginTop="12dp"
             android:text="杀法训练　 →\n摆棋盘，找正解着法完成连杀"
             android:textSize="16sp"
@@ -77,7 +78,8 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/daily_endgame"
             android:layout_width="match_parent"
-            android:layout_height="88dp"
+            android:layout_height="wrap_content"
+            android:minHeight="88dp"
             android:layout_marginTop="12dp"
             android:text="实用残局　 →\n子力精简，练收宫与精确计算（和杀法分开入口）"
             android:textSize="16sp"
@@ -99,7 +101,8 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/daily_midgame"
             android:layout_width="match_parent"
-            android:layout_height="88dp"
+            android:layout_height="wrap_content"
+            android:minHeight="88dp"
             android:layout_marginTop="12dp"
             android:text="中局战术　 →\n牵制 / 闪击 / 兑子 / 先弃后取 / 顿挫 / 腾挪"
             android:textSize="16sp"
@@ -121,7 +124,8 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/daily_opening"
             android:layout_width="match_parent"
-            android:layout_height="88dp"
+            android:layout_height="wrap_content"
+            android:minHeight="88dp"
             android:layout_marginTop="12dp"
             android:text="开局常识　 →\n布局原则与常见套路，避免开局吃亏"
             android:textSize="16sp"
@@ -143,7 +147,8 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/daily_play"
             android:layout_width="match_parent"
-            android:layout_height="88dp"
+            android:layout_height="wrap_content"
+            android:minHeight="88dp"
             android:layout_marginTop="12dp"
             android:text="实战对弈　 →\n人机对局，按水平适配难度"
             android:textSize="16sp"
