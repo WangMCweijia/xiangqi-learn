@@ -122,9 +122,9 @@
                 android:layout_marginTop="6dp"/>
         </LinearLayout>
 
-        <!-- 二、每日任务：当日配方 + 各训练入口 -->
+        <!-- 二、每日训练：今日配方与各训练入口都在这一页里面 -->
         <LinearLayout
-            android:id="@+id/hub_plan_card"
+            android:id="@+id/hub_daily_card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
@@ -134,69 +134,29 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="每日任务 · 今日配方"
+                android:text="每日训练 · 今日配方"
                 android:textSize="12sp"
                 android:textColor="@color/ui_muted"
                 android:letterSpacing="0.12"/>
 
-            <TextView
-                android:id="@+id/hub_recipe"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textSize="14sp"
-                android:textColor="@color/ui_ink"
-                android:background="@drawable/ui_card"
-                android:padding="14dp"
-                android:layout_marginTop="8dp"/>
-
-            <TextView
-                android:id="@+id/hub_evaluation"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textSize="14sp"
-                android:textColor="@color/ui_ink"
-                android:background="@drawable/ui_card"
-                android:padding="14dp"
-                android:layout_marginTop="12dp"
-                android:visibility="gone"/>
-
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/hub_mate"
+                android:id="@+id/hub_daily"
                 android:layout_width="match_parent"
-                android:layout_height="88dp"
-                android:layout_marginTop="12dp"
-                android:text="杀法训练　 →\n摆棋盘，找正解着法完成连杀"
-                android:textSize="16sp"
+                android:layout_height="wrap_content"
+                android:minHeight="72dp"
+                android:layout_marginTop="8dp"
+                android:text="每日训练　 →\n今日配方与训练入口"
+                android:textSize="15sp"
                 android:gravity="start|center_vertical"
                 android:paddingStart="20dp"
                 android:paddingEnd="20dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="14dp"
                 android:textColor="@color/ui_ink"
                 app:backgroundTint="@color/ui_surface"
                 app:cornerRadius="18dp"
                 app:strokeWidth="1dp"
-                app:strokeColor="@color/ui_line"
-                app:icon="@drawable/manual"
-                app:iconTint="@color/ui_red"
-                app:iconSize="24dp"
-                app:iconPadding="18dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"/>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/hub_endgame"
-                android:layout_width="match_parent"
-                android:layout_height="88dp"
-                android:layout_marginTop="12dp"
-                android:text="少子力杀法　 →\n子力精简，练精确计算（按子力数筛选的杀法题）"
-                android:textSize="16sp"
-                android:gravity="start|center_vertical"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp"
-                android:textColor="@color/ui_ink"
-                app:backgroundTint="@color/ui_surface"
-                app:cornerRadius="18dp"
-                app:strokeWidth="1dp"
-                app:strokeColor="@color/ui_line"
+                app:strokeColor="@color/ui_red"
                 app:icon="@drawable/quick"
                 app:iconTint="@color/ui_red"
                 app:iconSize="24dp"
@@ -204,94 +164,13 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"/>
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/hub_midgame"
-                android:layout_width="match_parent"
-                android:layout_height="88dp"
-                android:layout_marginTop="12dp"
-                android:text="多子力杀法　 →\n子力多、需多步入局（按子力数筛选的杀法题）"
-                android:textSize="16sp"
-                android:gravity="start|center_vertical"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp"
-                android:textColor="@color/ui_ink"
-                app:backgroundTint="@color/ui_surface"
-                app:cornerRadius="18dp"
-                app:strokeWidth="1dp"
-                app:strokeColor="@color/ui_line"
-                app:icon="@drawable/intelligence"
-                app:iconTint="@color/ui_red"
-                app:iconSize="24dp"
-                app:iconPadding="18dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"/>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/hub_opening"
-                android:layout_width="match_parent"
-                android:layout_height="88dp"
-                android:layout_marginTop="12dp"
-                android:text="开局常识　 →\n布局原则与常见套路，避免开局吃亏"
-                android:textSize="16sp"
-                android:gravity="start|center_vertical"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp"
-                android:textColor="@color/ui_ink"
-                app:backgroundTint="@color/ui_surface"
-                app:cornerRadius="18dp"
-                app:strokeWidth="1dp"
-                app:strokeColor="@color/ui_line"
-                app:icon="@drawable/history"
-                app:iconTint="@color/ui_red"
-                app:iconSize="24dp"
-                app:iconPadding="18dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"/>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/hub_play"
-                android:layout_width="match_parent"
-                android:layout_height="88dp"
-                android:layout_marginTop="12dp"
-                android:text="实战对弈　 →\n人机对局，按水平适配难度"
-                android:textSize="16sp"
-                android:gravity="start|center_vertical"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp"
-                android:textColor="@color/ui_ink"
-                app:backgroundTint="@color/ui_surface"
-                app:cornerRadius="18dp"
-                app:strokeWidth="1dp"
-                app:strokeColor="@color/ui_line"
-                app:icon="@drawable/ui_board"
-                app:iconTint="@color/ui_red"
-                app:iconSize="24dp"
-                app:iconPadding="18dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"/>
-
             <TextView
-                android:id="@+id/hub_stats"
+                android:id="@+id/hub_daily_summary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:textColor="@color/ui_muted"
-                android:layout_marginTop="16dp"/>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/hub_budget"
-                android:layout_width="match_parent"
-                android:layout_height="56dp"
-                android:layout_marginTop="12dp"
-                android:text="调整每日预算"
-                android:textSize="14sp"
-                android:textColor="@color/ui_muted"
-                app:backgroundTint="@android:color/transparent"
-                app:cornerRadius="16dp"
-                app:strokeWidth="1dp"
-                app:strokeColor="@color/ui_line"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"/>
+                android:layout_marginTop="6dp"/>
         </LinearLayout>
 
         <!-- 三、错题本：错题复练 -->

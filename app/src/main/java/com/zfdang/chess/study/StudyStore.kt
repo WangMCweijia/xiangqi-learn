@@ -415,6 +415,7 @@ object RecipeJson {
         obj.put("level", recipe.level)
         obj.put("summary", recipe.summary)
         obj.put("trend", recipe.trend.name)
+        recipe.weakest?.let { obj.put("weakest", it.name) }
         val tasks = org.json.JSONArray()
         for (task in recipe.tasks) {
             val item = JSONObject()
@@ -457,6 +458,11 @@ object RecipeJson {
                 TrainingTrend.valueOf(obj.optString("trend", TrainingTrend.UNKNOWN.name))
             } catch (e: IllegalArgumentException) {
                 TrainingTrend.UNKNOWN
+            },
+            weakest = try {
+                obj.optString("weakest", "").takeIf { it.isNotEmpty() }?.let { StudyModule.valueOf(it) }
+            } catch (e: IllegalArgumentException) {
+                null
             },
         )
     }

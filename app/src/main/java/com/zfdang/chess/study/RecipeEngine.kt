@@ -54,6 +54,7 @@ object RecipeEngine {
      * @param errorRates     各模块滚动错误率（0.0–1.0，null = 无数据）
      * @param dueReviewCount 今日到期错题数
      * @param trend          每日评估结论：退步就加大巩固题量，进步就把难度再抬一档
+     * @param weakest        四维棋力里的最弱项（样本足够时传入）：额外加 2 题，缺什么补什么
      */
     fun generate(
         level: Int,
@@ -62,6 +63,7 @@ object RecipeEngine {
         errorRates: Map<StudyModule, Double>,
         dueReviewCount: Int,
         trend: TrainingTrend = TrainingTrend.UNKNOWN,
+        weakest: StudyModule? = null,
     ): DailyRecipe {
         val stage = CurriculumStage.of(level)
         val slots = STAGE_BASE.getValue(stage)
@@ -116,6 +118,20 @@ object RecipeEngine {
             tasks.add(StudyTask(module, minutes, items, tier, reason))
         }
 
+        // 四维棋力最弱项加权：只做"多练 2 题"，不改变阶段配比，也不据此升降级。
+        // 只加题不加时长，是因为课后时间由用户定；最弱项优先占用同一段练习时间。
+        if (weakest != null && weakest != StudyModule.PLAY) {
+            val idx = tasks.indexOfFirst { it.module == weakest && it.items > 0 }
+            if (idx >= 0) {
+                val task = tasks[idx]
+                val note = "补最弱项（${label(weakest)}）"
+                tasks[idx] = task.copy(
+                    items = task.items + 2,
+                    reason = if (task.reason.isEmpty()) note else "$note；${task.reason}",
+                )
+            }
+        }
+
         if (dueReviewCount > 0) {
             tasks.add(StudyTask(StudyModule.MATE, 2, dueReviewCount, 0, "错题复习（1/3/7 天间隔）"))
         }
@@ -135,6 +151,7 @@ object RecipeEngine {
                     "${label(it.module)} ${it.minutes}min" + if (it.items > 0) "/${it.items}${unit(it.module)}" else ""
                 },
             trend = trend,
+            weakest = weakest,
         )
     }
 

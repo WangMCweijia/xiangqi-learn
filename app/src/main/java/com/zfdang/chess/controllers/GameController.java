@@ -17,6 +17,7 @@ import com.zfdang.chess.gamelogic.Rule;
 import com.zfdang.chess.openbook.BHOpenBook;
 import com.zfdang.chess.openbook.BookData;
 import com.zfdang.chess.openbook.OpenBook;
+import com.zfdang.chess.study.AiTier;
 import com.zfdang.chess.study.PuzzleJudge;
 
 import org.jetbrains.annotations.NotNull;
@@ -454,20 +455,26 @@ public class GameController implements EngineListener, SearchListener {
         }
 
         if(settings.getOpenbook()) {
-            // search openbook first
-            gui.onGameEvent(GameStatus.UPDATEUI, "检索开局库...");
+            // 限制开局库：弱手档（新手/入门）不走谱，否则 depth 3 的对手照着棋谱下，
+            // "难度"就名不副实；开局库也只在前 12 回合生效。
+            AiTier tier = settings.resolveAiTier();
+            boolean allowBook = tier == null || !tier.getUseWeakPlay();
+            if (allowBook && game.currentBoard.rounds <= 12) {
+                // search openbook first
+                gui.onGameEvent(GameStatus.UPDATEUI, "检索开局库...");
 
-            long vkey = game.currentBoard.getZobrist(isRedTurn());
-            List<BookData> bookData = bhBook.query(vkey, isRedTurn(), OpenBook.SortRule.BEST_SCORE);
-            if (bookData != null && bookData.size() > 0) {
-                int idx = 0;
-                if(game.currentBoard.rounds <= random_before_max_rounds && settings.getRandom_move()) {
-                    // 如果在前12步，那么可以随机选择一个着法
-                    idx =  (int) (Math.random() * bookData.size());
+                long vkey = game.currentBoard.getZobrist(isRedTurn());
+                List<BookData> bookData = bhBook.query(vkey, isRedTurn(), OpenBook.SortRule.BEST_SCORE);
+                if (bookData != null && bookData.size() > 0) {
+                    int idx = 0;
+                    if(game.currentBoard.rounds <= random_before_max_rounds && settings.getRandom_move()) {
+                        // 如果在前12步，那么可以随机选择一个着法
+                        idx =  (int) (Math.random() * bookData.size());
+                    }
+                    Log.d("GameController", "Openbook hit: size = " + bookData.size() + "; bestmove = " + bookData.get(0).getMove() + "; currentMove = " + bookData.get(idx).getMove());
+                    computerMovePiece(bookData.get(idx).getMove());
+                    return;
                 }
-                Log.d("GameController", "Openbook hit: size = " + bookData.size() + "; bestmove = " + bookData.get(0).getMove() + "; currentMove = " + bookData.get(idx).getMove());
-                computerMovePiece(bookData.get(idx).getMove());
-                return;
             }
         }
 
