@@ -25,14 +25,18 @@ class SkillDiagnosisTest {
         return ProgressState(skills = skills)
     }
 
-    private fun diagnose(state: ProgressState, today: Long = 10L) = SkillDiagnosisEngine.diagnose(
+    private fun diagnose(
+        state: ProgressState,
+        today: Long = 10L,
+        done: Map<StudyModule, Int> = emptyMap(),
+    ) = SkillDiagnosisEngine.diagnose(
         state = state,
         level = lv,
         today = today,
         all = emptyList(),
         openingCount = 20,
         plannedItems = mapOf(StudyModule.MIDDLEGAME to 8),
-        doneItems = emptyMap(),
+        doneItems = done,
         budgetMinutes = 30,
         dueReviewCount = 4,
     )
@@ -77,7 +81,7 @@ class SkillDiagnosisTest {
                 ),
             ),
         )
-        val passed = diagnose(state)
+        val passed = diagnose(state, done = mapOf(StudyModule.MIDDLEGAME to 8))
         assertTrue(passed.todayPassed == true)
         assertEquals(8, passed.todayAnswered)
         assertEquals(8, passed.todayDone)
