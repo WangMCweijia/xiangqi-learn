@@ -127,6 +127,8 @@ class StudyHubActivity : AppCompatActivity() {
             levelText.text = "尚未测评：先花约 15 分钟完成能力测评，或自报等级开始。"
             assessCard.visibility = LinearLayout.VISIBLE
             planCard.visibility = LinearLayout.GONE
+            findViewById<LinearLayout>(R.id.hub_course_card).visibility = LinearLayout.GONE
+            findViewById<LinearLayout>(R.id.hub_review_card).visibility = LinearLayout.GONE
             reassess.visibility = LinearLayout.GONE
             findViewById<TextView>(R.id.hub_evaluation).visibility = View.GONE
             // 未定级也按 1 级算解锁范围：多子力入局先锁上，别让人点进去练不到东西。
@@ -152,6 +154,8 @@ class StudyHubActivity : AppCompatActivity() {
 
         assessCard.visibility = LinearLayout.GONE
         planCard.visibility = LinearLayout.VISIBLE
+        findViewById<LinearLayout>(R.id.hub_course_card).visibility = LinearLayout.VISIBLE
+        findViewById<LinearLayout>(R.id.hub_review_card).visibility = LinearLayout.VISIBLE
         levelText.text = "当前等级：${LevelModel.title(level)}（$level 级）"
 
         // 每日配方：当日已生成且输入未变则复用，否则重新计算。
@@ -279,13 +283,12 @@ class StudyHubActivity : AppCompatActivity() {
             .distinct()
             .mapNotNull { cards[it] }
         if (ordered.isEmpty()) return
-        val review = findViewById<View>(R.id.hub_review)
-        val budget = findViewById<View>(R.id.hub_budget)
-        (ordered + review + budget).forEach { plan.removeView(it) }
-        ordered.forEach { plan.addView(it) }
-        // “错题重做”紧跟在杀法之后，其余入口按配方顺序排列，预算按钮固定在最后。
-        plan.addView(review, plan.indexOfChild(ordered.first()) + 1)
-        plan.addView(budget)
+        ordered.forEach { plan.removeView(it) }
+        // 训练入口按配方顺序排在"每日数据"之前，预算按钮固定在最后。
+        val stats = findViewById<View>(R.id.hub_stats)
+        var index = plan.indexOfChild(stats)
+        if (index < 0) index = plan.childCount
+        ordered.forEach { plan.addView(it, index++) }
     }
 
     /** 配方文本：一句话摘要 + 各模块完成度（完成数由训练结束结算回写）。 */
