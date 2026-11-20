@@ -64,7 +64,7 @@
             android:layout_width="match_parent"
             android:layout_height="100dp"
             android:layout_marginTop="12dp"
-            android:text="学习　 →\n系统训练 · 杀法 / 多子力 / 少子力 / 开局"
+            android:text="学习　 →\n系统训练 · 杀法 / 中局战术 / 实用残局 / 开局"
             android:textSize="18sp"
             android:textStyle="normal"
             android:gravity="start|center_vertical"

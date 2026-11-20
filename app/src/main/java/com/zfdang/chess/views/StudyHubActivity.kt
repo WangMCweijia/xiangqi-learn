@@ -33,7 +33,7 @@ import java.time.LocalDate
 /**
  * 学习中心：只保留三个入口。
  * - 本级课程（长期任务）
- * - 每日训练（今日配方 + 杀法/少子力/多子力/开局/实战）
+ * - 每日训练（今日配方 + 杀法/中局战术/实用残局/开局/实战）
  * - 错题本（复练）
  */
 class StudyHubActivity : AppCompatActivity() {
