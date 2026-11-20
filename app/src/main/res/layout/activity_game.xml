@@ -182,10 +182,16 @@
                 android:text="第 0 手 / 共 0 手"
                 android:textSize="11sp"
                 android:textColor="@color/ui_muted" />
+            <!-- 复盘走势：逐手查看时同步高亮当前手的引擎评估 -->
+            <com.github.mikephil.charting.charts.LineChart
+                android:id="@+id/review_trendchart"
+                android:layout_width="match_parent"
+                android:layout_height="92dp"
+                android:layout_marginTop="4dp" />
             <TextView
                 android:id="@+id/review_text"
                 android:layout_width="match_parent"
-                android:layout_height="132dp"
+                android:layout_height="104dp"
                 android:layout_marginTop="4dp"
                 android:text=""
                 android:textSize="12sp"

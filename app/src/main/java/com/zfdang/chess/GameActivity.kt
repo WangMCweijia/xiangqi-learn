@@ -18,6 +18,8 @@ import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.app.AppCompatActivity
 import com.github.mikephil.charting.components.Description
 import com.github.mikephil.charting.data.Entry
+import com.github.mikephil.charting.data.LineData
+import com.github.mikephil.charting.data.LineDataSet
 import com.github.mikephil.charting.highlight.Highlight
 import com.github.mikephil.charting.listener.OnChartValueSelectedListener
 import com.zfdang.chess.adapters.HistoryAndTrendAdapter
@@ -183,6 +185,27 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         yAxis.setDrawZeroLine(true);
         val rightAxis = chart.axisRight
         rightAxis.setDrawGridLines(false)
+
+        // 复盘走势图：与主走势图同源（每手后的引擎评估），翻手时高亮当前手。
+        val reviewChart = binding.reviewTrendchart
+        reviewChart.description = Description().apply { text = "" }
+        reviewChart.legend.isEnabled = false
+        reviewChart.setNoDataText("本局没有引擎评估数据")
+        reviewChart.setTouchEnabled(true)
+        reviewChart.xAxis.setGranularityEnabled(true)
+        reviewChart.xAxis.position = com.github.mikephil.charting.components.XAxis.XAxisPosition.BOTTOM
+        reviewChart.xAxis.granularity = 1f
+        reviewChart.xAxis.setDrawGridLines(false)
+        reviewChart.axisLeft.setDrawGridLines(false)
+        reviewChart.axisLeft.setDrawZeroLine(true)
+        reviewChart.axisRight.isEnabled = false
+        reviewChart.setOnChartValueSelectedListener(object : OnChartValueSelectedListener {
+            override fun onValueSelected(e: Entry?, h: Highlight?) {
+                if (isReviewing && e != null) showReviewAt(e.x.toInt())
+            }
+
+            override fun onNothingSelected() {}
+        })
 
         // init button status
         if(controller.isAutoPlay) {
@@ -379,6 +402,7 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         binding.advancedTools.visibility = View.GONE
         setStatusText("复盘模式：逐手查看解释与建议")
 
+        updateReviewTrend()
         showReviewAt(startIndex.coerceIn(0, positions.size - 1))
         binding.root.post { fitBoardToScreen() }
     }
@@ -417,7 +441,8 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         reviewIndex = k
         chessView.displayBoard = reviewPositions[k]
 
-        binding.reviewStep.text = "第 $k 手后 / 共 ${reviewMoves.size} 手"
+        binding.reviewStep.text = "第 $k 手后 / 共 ${reviewMoves.size} 手" +
+            reviewPositions[k].score.let { if (it.isFinite()) " · 红方 ${fmtScore(it)}" else "" }
         binding.reviewFirst.isEnabled = k > 0
         binding.reviewPrev.isEnabled = k > 0
         binding.reviewNext.isEnabled = k < reviewPositions.size - 1
@@ -438,7 +463,44 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
 
         reviewHintText = ""
         renderReviewText()
+        highlightReviewTrend()
         requestReviewHint(k)
+    }
+
+    /** 按 reviewPositions 重建整局评估曲线（x = 走完第几手，y = 红方视角评估）。 */
+    private fun updateReviewTrend() {
+        val chart = binding.reviewTrendchart
+        val entries = ArrayList<Entry>()
+        reviewPositions.forEachIndexed { index, board ->
+            val score = board.score
+            if (score.isFinite()) entries.add(Entry(index.toFloat(), score))
+        }
+        if (entries.isEmpty()) {
+            chart.clear()
+            chart.invalidate()
+            return
+        }
+        val dataSet = LineDataSet(entries, "红方局势评估").apply {
+            setColor(android.graphics.Color.RED)
+            setCircleColor(android.graphics.Color.RED)
+            setDrawValues(false)
+            setDrawFilled(true)
+            fillColor = android.graphics.Color.RED
+            fillAlpha = 20
+            lineWidth = 1.6f
+            setHighLightColor(android.graphics.Color.DKGRAY)
+        }
+        chart.axisLeft.axisMinimum = minOf(entries.minOf { it.y } - 0.5f, -1f)
+        chart.axisLeft.axisMaximum = maxOf(entries.maxOf { it.y } + 0.5f, 1f)
+        chart.data = LineData(dataSet)
+        chart.invalidate()
+        highlightReviewTrend()
+    }
+
+    /** 当前复盘手在走势图上的高亮，翻手时同步移动。 */
+    private fun highlightReviewTrend() {
+        if (reviewPositions.isEmpty()) return
+        binding.reviewTrendchart.highlightValue(reviewIndex.toFloat(), 0)
     }
 
     private fun renderReviewText() {
