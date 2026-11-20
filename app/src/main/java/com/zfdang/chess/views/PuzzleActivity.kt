@@ -333,6 +333,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         controller.game.history.lastOrNull()?.ucciString?.let { wrong ->
             if (wrongMoves.none { it == wrong }) wrongMoves.add(wrong)
         }
+        if (StudySession.mode == StudySession.Mode.PRACTICE) recordMistake()
         if (StudySession.mode != StudySession.Mode.PRACTICE) {
             // 测评 / 定位验证 / 晋级测试：答错一次即判错，演示正解后自动进入下一题
             // （不能无限重试，否则成绩与晋级门槛都失去意义）
@@ -351,6 +352,23 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
                     statusView.text = "重新找正解着法"
                 }
             }, 900)
+        }
+    }
+
+    /** 犯错回写弱项：练习中走错的每一步都记一次模块失误，四维棋力才看得到真实短板。 */
+    private fun recordMistake() {
+        try {
+            val store = StudyStore(this)
+            val state = ProgressTracker.recordAnswer(
+                store.loadProgress(),
+                StudySession.module,
+                false,
+                LocalDate.now().toEpochDay(),
+                null,
+            )
+            store.saveProgress(state)
+        } catch (e: Exception) {
+            android.util.Log.w("PuzzleDebug", "recordMistake failed", e)
         }
     }
 
