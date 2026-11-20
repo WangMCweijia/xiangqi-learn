@@ -54,7 +54,9 @@ object RecipeEngine {
      * @param errorRates     各模块滚动错误率（0.0–1.0，null = 无数据）
      * @param dueReviewCount 今日到期错题数
      * @param trend          每日评估结论：退步就加大巩固题量，进步就把难度再抬一档
-     * @param weakest        四维棋力里的最弱项（样本足够时传入）：额外加 2 题，缺什么补什么
+     * @param focusSkillId   诊断出的主攻技能 ID（模块内选题优先练它）
+     * @param focusModule    主攻技能所属模块（在其任务 reason 里标注）
+     * @param focusLabel     主攻技能名（写进 reason，UI 直接展示）
      */
     fun generate(
         level: Int,
@@ -63,7 +65,9 @@ object RecipeEngine {
         errorRates: Map<StudyModule, Double>,
         dueReviewCount: Int,
         trend: TrainingTrend = TrainingTrend.UNKNOWN,
-        weakest: StudyModule? = null,
+        focusSkillId: String? = null,
+        focusModule: StudyModule? = null,
+        focusLabel: String = "",
     ): DailyRecipe {
         val stage = CurriculumStage.of(level)
         val slots = STAGE_BASE.getValue(stage)
@@ -118,15 +122,14 @@ object RecipeEngine {
             tasks.add(StudyTask(module, minutes, items, tier, reason))
         }
 
-        // 四维棋力最弱项加权：只做"多练 2 题"，不改变阶段配比，也不据此升降级。
-        // 只加题不加时长，是因为课后时间由用户定；最弱项优先占用同一段练习时间。
-        if (weakest != null && weakest != StudyModule.PLAY) {
-            val idx = tasks.indexOfFirst { it.module == weakest && it.items > 0 }
+        // 诊断主攻技能：不额外堆题量（题量由诊断方案里的预算决定），
+        // 只在该模块任务上标出"主攻"，并在开练时优先出该知识点的题。
+        if (focusModule != null && focusLabel.isNotEmpty()) {
+            val idx = tasks.indexOfFirst { it.module == focusModule && it.items > 0 }
             if (idx >= 0) {
                 val task = tasks[idx]
-                val note = "补最弱项（${label(weakest)}）"
+                val note = "主攻 · $focusLabel"
                 tasks[idx] = task.copy(
-                    items = task.items + 2,
                     reason = if (task.reason.isEmpty()) note else "$note；${task.reason}",
                 )
             }
@@ -151,7 +154,8 @@ object RecipeEngine {
                     "${label(it.module)} ${it.minutes}min" + if (it.items > 0) "/${it.items}${unit(it.module)}" else ""
                 },
             trend = trend,
-            weakest = weakest,
+            focusSkillId = focusSkillId,
+            focusLabel = focusLabel,
         )
     }
 

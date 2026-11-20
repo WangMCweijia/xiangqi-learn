@@ -34,6 +34,9 @@ import com.zfdang.chess.gamelogic.Game
 import com.zfdang.chess.gamelogic.GameStatus
 import com.zfdang.chess.gamelogic.Position
 import com.zfdang.chess.openbook.BHOpenBook
+import com.zfdang.chess.study.GameDiagnosis
+import com.zfdang.chess.study.ProgressTracker
+import com.zfdang.chess.study.StudyStore
 import com.zfdang.chess.views.ChessView
 
 
@@ -297,8 +300,22 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         }
         val boardParams = binding.chesslayout.layoutParams as ViewGroup.MarginLayoutParams
         val available = binding.root.height - binding.root.paddingTop - binding.root.paddingBottom - fixedHeight - boardParams.topMargin - boardParams.bottomMargin
-        val fullWidthHeight = (content.width - content.paddingLeft - content.paddingRight) * ChessView.BOARD_HEIGHT / ChessView.BOARD_WIDTH
+        // 方案 E：沉浸模式满宽 + 纵向拉伸到 1:1.45，格子变高但棋子仍是正圆；
+        // 普通模式保持棋谱原始长宽比，避免和复盘面板抢高度时棋盘变形。
+        val width = (content.width - content.paddingLeft - content.paddingRight).coerceAtLeast(1)
+        val preferred = if (isImmersive) 1.45f else ChessView.BOARD_HEIGHT.toFloat() / ChessView.BOARD_WIDTH
+        val fullWidthHeight = (width * preferred).toInt()
         val height = minOf(fullWidthHeight, available.coerceAtLeast(0))
+        // 沉浸模式若高度不够就按可用高度等比收敛，宁可格子矮一点也不裁掉底边。
+        val aspect = if (isImmersive && height > 0 && height < fullWidthHeight) {
+            height.toFloat() / width
+        } else {
+            preferred
+        }
+        if (chessView.verticalAspect != aspect) {
+            chessView.verticalAspect = aspect
+            chessView.requestLayout()
+        }
         if (boardParams.height != height) {
             boardParams.height = height
             binding.chesslayout.layoutParams = boardParams
@@ -1123,9 +1140,11 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         if (recordedOutcomeForHistorySize == key) return // 同一局可能连续回调多个终局事件
         recordedOutcomeForHistorySize = key
         try {
-            val store = com.zfdang.chess.study.StudyStore(this)
+            val store = StudyStore(this)
             val today = java.time.LocalDate.now().toEpochDay()
-            val state = com.zfdang.chess.study.ProgressTracker.recordGame(store.loadProgress(), result, today)
+            var state = ProgressTracker.recordGame(store.loadProgress(), result, today)
+            // 实战诊断：把这一局的阶段损失、失误类型存成摘要，供学习中心双轨诊断使用。
+            state = ProgressTracker.recordGameRecord(state, buildGameRecord(result, today, store))
             store.saveProgress(state)
             // 结算回写：一局实战计入当日配方的"实战"盘数。
             store.addRecipeDone(today, com.zfdang.chess.study.StudyModule.PLAY, 1)
@@ -1134,6 +1153,48 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             Log.w("PlayActivity", "record game outcome failed", e)
         }
     }
+
+    /**
+     * 汇总这一局的引擎评估：起始局面评估视为 0，之后每手取走完该手后的局面分。
+     * 只存摘要（各阶段损失 / 失误数 / 是否漏杀 / 是否转化失败），不存完整着法树。
+     */
+    private fun buildGameRecord(result: Double, today: Long, store: StudyStore): com.zfdang.chess.study.GameRecord {
+        val game = controller.game
+        val scores = ArrayList<Float>(game.history.size + 1)
+        val pieces = ArrayList<Int>(game.history.size + 1)
+        // 起始局面双方均为均势，评估按 0 计；子力 32 枚。
+        scores.add(0f)
+        pieces.add(32)
+        for (record in game.history) {
+            val board = record.move.board
+            scores.add(board.score)
+            pieces.add(pieceCount(board))
+        }
+        if (game.history.isEmpty()) {
+            scores.add(game.currentBoard.score)
+            pieces.add(pieceCount(game.currentBoard))
+        }
+        val tier = try {
+            controller.settings?.resolveAiTier()
+        } catch (e: Exception) {
+            null
+        }
+        return GameDiagnosis.analyze(
+            humanRed = humanPlaysRed ?: true,
+            result = result,
+            day = today,
+            opponentTier = tier?.label ?: "手动",
+            opponentLevel = GameDiagnosis.opponentLevelOf(tier),
+            userLevel = store.loadLevel(),
+            scores = scores,
+            pieces = pieces,
+            finalFen = game.currentBoard.toFENString(),
+        )
+    }
+
+    /** 棋子总数（FEN 第一段里的字母数）。 */
+    private fun pieceCount(board: Board): Int =
+        board.toFENString().substringBefore(' ').count { it.isLetter() }
 
     /** 按实际被将死的一方换算成用户的胜负；非人机对局或研习局面不记战绩。 */
     private fun recordMateOutcome() {

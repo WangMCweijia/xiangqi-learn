@@ -72,6 +72,17 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
     public int Board_width, Board_height;
     public float scaleRatio;
 
+    /** 纵向缩放比例（scaleRatio 只负责横向）；竖向拉伸后与横向不同。 */
+    private float scaleRatioY = (float) BOARD_HEIGHT / BOARD_WIDTH;
+
+    /**
+     * 纵向拉伸系数（棋盘高 / 棋盘宽）。
+     *
+     * 默认保持原图 1340/1240（约 1.08）；对弈沉浸模式设为 1.45，
+     * 满宽时纵向拉长格子，棋子本身仍按宽度等比绘制，保持正圆。
+     */
+    public float verticalAspect = (float) BOARD_HEIGHT / BOARD_WIDTH;
+
     public GameController controller;
 
     /**
@@ -312,12 +323,18 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
         return (int)(x * scaleRatio);
     }
 
+    /** 纵向缩放：竖向拉伸后与横向不同，坐标必须单独换算。 */
+    public int ScaleY(int y) {
+        return (int)(y * scaleRatioY);
+    }
+
     @NonNull
     private Rect getDestRect(int x, int y, @NonNull Rect out) {
-        out.set(Scale(x * BOARD_GRID_INTERVAL + BOARD_X_OFFSET),
-                Scale(y * BOARD_GRID_INTERVAL + BOARD_Y_OFFSET),
-                Scale(x * BOARD_GRID_INTERVAL + BOARD_X_OFFSET + BOARD_PIECE_SIZE),
-                Scale(y * BOARD_GRID_INTERVAL + BOARD_Y_OFFSET + BOARD_PIECE_SIZE));
+        // 棋子保持正圆：尺寸只按宽度缩放，位置按横/纵各自换算。
+        int half = Scale(BOARD_PIECE_SIZE / 2);
+        int cx = Scale(x * BOARD_GRID_INTERVAL + BOARD_X_OFFSET + BOARD_PIECE_SIZE / 2);
+        int cy = ScaleY(y * BOARD_GRID_INTERVAL + BOARD_Y_OFFSET + BOARD_PIECE_SIZE / 2);
+        out.set(cx - half, cy - half, cx + half, cy + half);
         return out;
     }
 
@@ -325,7 +342,7 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
     public XYCoord getCoordByPosition(Position pos) {
         int half = BOARD_PIECE_SIZE / 2;
         return new XYCoord(Scale(pos.x * BOARD_GRID_INTERVAL + BOARD_X_OFFSET + half),
-                Scale(pos.y * BOARD_GRID_INTERVAL + BOARD_Y_OFFSET + half));
+                ScaleY(pos.y * BOARD_GRID_INTERVAL + BOARD_Y_OFFSET + half));
     }
 
 
@@ -334,8 +351,9 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
 
         Board_width = MeasureSpec.getSize(widthMeasureSpec);
-        Board_height = Board_width * BOARD_HEIGHT / BOARD_WIDTH;
+        Board_height = (int)(Board_width * verticalAspect);
         scaleRatio = (float) Board_width / BOARD_WIDTH;
+        scaleRatioY = (float) Board_height / BOARD_HEIGHT;
 
         destBoardRect = new Rect(0, 0, Board_width, Board_height);
         setMeasuredDimension(Board_width, Board_height);
@@ -371,7 +389,7 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
 
     public Position getPosByCoord(float x, float y) {
         float vx = x / scaleRatio;
-        float vy = y / scaleRatio;
+        float vy = y / Math.max(0.0001f, scaleRatioY);
 
         int ix = (int)((vx - BOARD_X_OFFSET) / BOARD_GRID_INTERVAL);
         int iy = (int)((vy - BOARD_Y_OFFSET) / BOARD_GRID_INTERVAL);

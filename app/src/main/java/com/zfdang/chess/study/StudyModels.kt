@@ -55,8 +55,10 @@ data class DailyRecipe(
     val summary: String = "",
     /** 生成配方时依据的每日评估结论（配方内容已按它调整）。 */
     val trend: TrainingTrend = TrainingTrend.UNKNOWN,
-    /** 生成配方时认定的最弱项（已额外加题）；null = 样本不足，不做倾斜。 */
-    val weakest: StudyModule? = null,
+    /** 生成配方时认定的主攻技能（精确到知识点）；null = 本级已全达标。 */
+    val focusSkillId: String? = null,
+    /** 主攻技能名，便于直接显示在任务 reason 里。 */
+    val focusLabel: String = "",
 )
 
 /** 杀法难度档（tier 1..5 → 连杀步数 1..5+）。 */

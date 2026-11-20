@@ -94,34 +94,37 @@ class P3ReviewTest {
         assertEquals("▁▄█", StrengthProfile.levelTrend(state))
     }
 
-    // ---------- 最弱项加权 ----------
+    // ---------- 主攻技能标注 ----------
 
-    private fun recipe(weakest: StudyModule?) = RecipeEngine.generate(
-        level = 5,
-        budgetMinutes = 30,
-        moduleTiers = emptyMap(),
-        errorRates = emptyMap(),
-        dueReviewCount = 0,
-        weakest = weakest,
-    )
+    private fun recipe(focusSkillId: String?, focusModule: StudyModule?, focusLabel: String = "") =
+        RecipeEngine.generate(
+            level = 5,
+            budgetMinutes = 30,
+            moduleTiers = emptyMap(),
+            errorRates = emptyMap(),
+            dueReviewCount = 0,
+            focusSkillId = focusSkillId,
+            focusModule = focusModule,
+            focusLabel = focusLabel,
+        )
 
     @Test
-    fun `weakest module gets two extra items and a reason`() {
-        val baseline = recipe(null).tasks.first { it.module == StudyModule.MATE }
-        val boosted = recipe(StudyModule.MATE)
-        val task = boosted.tasks.first { it.module == StudyModule.MATE }
-        assertEquals(baseline.items + 2, task.items)
-        assertTrue(task.reason.contains("补最弱项"))
-        assertEquals(StudyModule.MATE, boosted.weakest)
+    fun `focus skill marks its module and does not inflate item count`() {
+        val baseline = recipe(null, null).tasks.first { it.module == StudyModule.MATE }
+        val focused = recipe("mate-3", StudyModule.MATE, "三步杀")
+        val task = focused.tasks.first { it.module == StudyModule.MATE }
+        assertEquals(baseline.items, task.items)
+        assertTrue(task.reason.contains("主攻 · 三步杀"))
+        assertEquals("mate-3", focused.focusSkillId)
     }
 
     @Test
-    fun `play is not boosted by weakest`() {
-        val baseline = recipe(null)
-        val boosted = recipe(StudyModule.PLAY)
+    fun `play module is never marked as focus`() {
+        val baseline = recipe(null, null)
+        val focused = recipe("mate-3", StudyModule.PLAY, "三步杀")
         assertEquals(
             baseline.tasks.first { it.module == StudyModule.PLAY }.items,
-            boosted.tasks.first { it.module == StudyModule.PLAY }.items,
+            focused.tasks.first { it.module == StudyModule.PLAY }.items,
         )
     }
 }

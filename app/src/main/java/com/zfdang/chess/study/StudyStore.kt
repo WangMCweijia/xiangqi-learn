@@ -267,9 +267,31 @@ object ProgressJson {
             entry.put("correct", stat.correct)
             entry.put("games", stat.games)
             entry.put("score", stat.score)
+            entry.put("modules", dayCountJson(stat.modules))
+            entry.put("skillCounts", dayCountJson(stat.skills))
             daily.put(entry)
         }
         obj.put("daily", daily)
+        val games = org.json.JSONArray()
+        for (record in state.gameRecords) {
+            val entry = JSONObject()
+            entry.put("day", record.day)
+            entry.put("result", record.result)
+            entry.put("tier", record.opponentTier)
+            entry.put("oppLevel", record.opponentLevel)
+            entry.put("userLevel", record.userLevel)
+            entry.put("moves", record.moves)
+            entry.put("fen", record.finalFen)
+            entry.put("opening", record.openingLoss)
+            entry.put("middlegame", record.middlegameLoss)
+            entry.put("endgame", record.endgameLoss)
+            entry.put("mistakes", record.mistakes)
+            entry.put("blunders", record.blunders)
+            entry.put("missedMate", record.missedMate)
+            entry.put("conversion", record.conversionFailure)
+            games.put(entry)
+        }
+        obj.put("gameRecords", games)
         obj.put("lastLevelChangeDay", state.lastLevelChangeDay)
         obj.put("lastLevelChangeDir", state.lastLevelChangeDir)
         return obj
@@ -388,6 +410,35 @@ object ProgressJson {
                         correct = entry.optInt("correct", 0),
                         games = entry.optInt("games", 0),
                         score = entry.optDouble("score", 0.0),
+                        // 旧版本没有逐模块 / 逐技能统计：留空即可，历史总量照旧。
+                        modules = readDayCounts(entry.optJSONObject("modules")),
+                        skills = readDayCounts(entry.optJSONObject("skillCounts")),
+                    )
+                )
+            }
+        }
+
+        val gameRecords = mutableListOf<GameRecord>()
+        val recordArr = obj.optJSONArray("gameRecords")
+        if (recordArr != null) {
+            for (i in 0 until recordArr.length()) {
+                val entry = recordArr.optJSONObject(i) ?: continue
+                gameRecords.add(
+                    GameRecord(
+                        day = entry.optLong("day", 0),
+                        result = entry.optDouble("result", 0.0),
+                        opponentTier = entry.optString("tier", ""),
+                        opponentLevel = entry.optInt("oppLevel", 0),
+                        userLevel = entry.optInt("userLevel", 0),
+                        moves = entry.optInt("moves", 0),
+                        finalFen = entry.optString("fen", ""),
+                        openingLoss = entry.optDouble("opening", 0.0),
+                        middlegameLoss = entry.optDouble("middlegame", 0.0),
+                        endgameLoss = entry.optDouble("endgame", 0.0),
+                        mistakes = entry.optInt("mistakes", 0),
+                        blunders = entry.optInt("blunders", 0),
+                        missedMate = entry.optBoolean("missedMate", false),
+                        conversionFailure = entry.optBoolean("conversion", false),
                     )
                 )
             }
@@ -399,11 +450,35 @@ object ProgressJson {
             reviewQueue = queue,
             wrongBook = wrongBook,
             recentGames = games,
+            gameRecords = gameRecords,
             levelHistory = levelHistory,
             dailyLog = dailyLog,
             lastLevelChangeDay = obj.optLong("lastLevelChangeDay", -1),
             lastLevelChangeDir = obj.optInt("lastLevelChangeDir", 0),
         )
+    }
+
+    private fun dayCountJson(counts: Map<String, DayCount>): JSONObject {
+        val obj = JSONObject()
+        for ((key, value) in counts) {
+            val entry = JSONObject()
+            entry.put("a", value.answered)
+            entry.put("c", value.correct)
+            obj.put(key, entry)
+        }
+        return obj
+    }
+
+    private fun readDayCounts(obj: JSONObject?): Map<String, DayCount> {
+        if (obj == null) return emptyMap()
+        val result = mutableMapOf<String, DayCount>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val entry = obj.optJSONObject(key) ?: continue
+            result[key] = DayCount(entry.optInt("a", 0), entry.optInt("c", 0))
+        }
+        return result
     }
 }
 
@@ -415,7 +490,8 @@ object RecipeJson {
         obj.put("level", recipe.level)
         obj.put("summary", recipe.summary)
         obj.put("trend", recipe.trend.name)
-        recipe.weakest?.let { obj.put("weakest", it.name) }
+        recipe.focusSkillId?.let { obj.put("focusSkillId", it) }
+        obj.put("focusLabel", recipe.focusLabel)
         val tasks = org.json.JSONArray()
         for (task in recipe.tasks) {
             val item = JSONObject()
@@ -459,11 +535,8 @@ object RecipeJson {
             } catch (e: IllegalArgumentException) {
                 TrainingTrend.UNKNOWN
             },
-            weakest = try {
-                obj.optString("weakest", "").takeIf { it.isNotEmpty() }?.let { StudyModule.valueOf(it) }
-            } catch (e: IllegalArgumentException) {
-                null
-            },
+            focusSkillId = obj.optString("focusSkillId", "").takeIf { it.isNotEmpty() },
+            focusLabel = obj.optString("focusLabel", ""),
         )
     }
 }

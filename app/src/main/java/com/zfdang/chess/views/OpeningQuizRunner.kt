@@ -8,6 +8,7 @@ import com.zfdang.chess.study.OpeningQuestion
 import com.zfdang.chess.study.ProgressTracker
 import com.zfdang.chess.study.StudyModule
 import com.zfdang.chess.study.StudyStore
+import com.zfdang.chess.study.SkillAttribution
 import java.time.LocalDate
 
 /**
@@ -34,8 +35,13 @@ class OpeningQuizRunner(
             if (redo) {
                 state = ProgressTracker.settleReview(state, today, answers)
             } else {
+                // 开局常识题没有棋盘，按本级唯一的开局技能归因，知识点诊断才看得到。
+                val skillId = SkillAttribution.openingSkillId(store.loadLevel())
                 for ((id, ok) in answers) {
-                    state = ProgressTracker.recordAnswer(state, StudyModule.OPENING, ok, today, id)
+                    state = ProgressTracker.recordAnswer(
+                        state, StudyModule.OPENING, ok, today, id,
+                        skillIds = skillId?.let { listOf(it) } ?: emptyList(),
+                    )
                 }
                 // 结算回写：本组开局题计入当日配方完成度。
                 store.addRecipeDone(today, StudyModule.OPENING, questions.size)

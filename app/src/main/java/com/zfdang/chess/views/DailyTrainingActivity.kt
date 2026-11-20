@@ -28,9 +28,11 @@ import com.zfdang.chess.study.Puzzle
 import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.PuzzleCategory
 import com.zfdang.chess.study.RecipeEngine
+import com.zfdang.chess.study.SkillDiagnosisEngine
 import com.zfdang.chess.study.SkillTags
 import com.zfdang.chess.study.StrengthProfile
 import com.zfdang.chess.study.StudyModule
+import com.zfdang.chess.study.StudyPlan
 import com.zfdang.chess.study.StudySession
 import com.zfdang.chess.study.StudyStore
 import com.zfdang.chess.study.TacticMotifs
@@ -48,6 +50,9 @@ class DailyTrainingActivity : AppCompatActivity() {
 
     private lateinit var store: StudyStore
     private val quizRunner by lazy { OpeningQuizRunner(this, store) { render() } }
+
+    /** 当前诊断出的学习方案：各训练入口按它决定"先练哪个知识点、练几题"。 */
+    private var plan: StudyPlan? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,14 +92,27 @@ class DailyTrainingActivity : AppCompatActivity() {
         val today = LocalDate.now().toEpochDay()
         val progress = store.loadProgress()
         val evaluation = DailyEvaluator.evaluate(progress, today)
-        val weakest = StrengthProfile.weakest(progress)
-        findViewById<TextView>(R.id.daily_evaluation).text =
-            "每日棋力评估\n${evaluation.message}\n" + StrengthProfile.text(progress) +
-                (weakest?.let { "\n今日倾斜：${RecipeEngine.label(it)}（最弱项 +2 题）" } ?: "")
-
         val budgetMinutes = store.loadBudget()
+        val bank = PuzzleBank.load(this)
+        val overrides = store.loadSkillOverrides()
+        val dueCount = ProgressTracker.dueReviews(progress, today)
+        val prePlan = SkillDiagnosisEngine.diagnose(
+            state = progress,
+            level = level,
+            today = today,
+            all = bank,
+            overrides = overrides,
+            openingCount = OpeningQuestions.count(),
+            plannedItems = emptyMap(),
+            doneItems = store.loadRecipeDone(today),
+            budgetMinutes = budgetMinutes,
+            dueReviewCount = dueCount,
+        )
+        val focus = prePlan.focus
         val cached = store.loadRecipe(today)?.takeIf {
-            store.loadRecipeBudget() == budgetMinutes && it.trend == evaluation.trend && it.weakest == weakest
+            store.loadRecipeBudget() == budgetMinutes &&
+                it.trend == evaluation.trend &&
+                it.focusSkillId == focus?.skill?.id
         }
         val todayRecipe = cached ?: run {
             RecipeEngine.generate(
@@ -102,10 +120,39 @@ class DailyTrainingActivity : AppCompatActivity() {
                 budgetMinutes = budgetMinutes,
                 moduleTiers = store.loadTiers(),
                 errorRates = StudyModule.values().mapNotNull { m -> progress.errorRate(m)?.let { m to it } }.toMap(),
-                dueReviewCount = ProgressTracker.dueReviews(progress, today),
+                dueReviewCount = dueCount,
                 trend = evaluation.trend,
-                weakest = weakest,
+                focusSkillId = focus?.skill?.id,
+                focusModule = focus?.module,
+                focusLabel = focus?.skill?.name ?: "",
             ).also { store.saveRecipe(today, it, budgetMinutes) }
+        }
+        val fullPlan = SkillDiagnosisEngine.diagnose(
+            state = progress,
+            level = level,
+            today = today,
+            all = bank,
+            overrides = overrides,
+            openingCount = OpeningQuestions.count(),
+            plannedItems = todayRecipe.tasks.associate { it.module to it.items },
+            doneItems = store.loadRecipeDone(today),
+            budgetMinutes = budgetMinutes,
+            dueReviewCount = dueCount,
+        )
+        plan = fullPlan
+
+        // 诊断区：主攻知识点 + 今日通过线 + 实战双轨结论（替代原来的"今日倾斜"）。
+        findViewById<TextView>(R.id.daily_evaluation).text = buildString {
+            append("下一步方案\n")
+            append(fullPlan.headline)
+            append("\n")
+            append(fullPlan.focusLine)
+            append("\n")
+            append(SkillDiagnosisEngine.todayPassText(fullPlan))
+            if (fullPlan.gameNote.isNotEmpty()) {
+                append("\n")
+                append(fullPlan.gameNote)
+            }
         }
         findViewById<TextView>(R.id.daily_recipe).text = recipeText(todayRecipe, today)
         orderModuleCards(todayRecipe)
@@ -241,7 +288,10 @@ class DailyTrainingActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
             .setTitle("$moduleLabel 本次小结")
-            .setMessage("完成 $total 题，答对 $correct 题（正确率 $rate%）。")
+            .setMessage(
+                "完成 $total 题，答对 $correct 题（正确率 $rate%）。\n" +
+                    "通过线 75%：${if (rate >= 75) "通过" else "未通过，建议再练 3 题"}"
+            )
             .setPositiveButton("好") { _, _ -> }
             .setCancelable(true)
             .show()
@@ -249,19 +299,42 @@ class DailyTrainingActivity : AppCompatActivity() {
 
     // ---------- 训练 ----------
 
+    /** 当前方案的主攻技能（只在该技能所属模块里生效）。 */
+    private fun focusFor(module: StudyModule): CourseSkill? =
+        plan?.focus?.takeIf { it.module == module }?.skill
+
+    /** 主攻题量：诊断预算（6/8/12），没有方案时退回配方题量。 */
+    private fun focusCount(module: StudyModule, fallback: Int): Int =
+        if (focusFor(module) != null) plan?.budget ?: fallback else recipeItems(module, fallback)
+
     private fun startMatePractice() {
         if (!PuzzleBank.isAvailable(this)) {
             toast("题库尚未生成，请稍后再试。")
             return
         }
         val level = store.loadLevel()
+        val focus = focusFor(StudyModule.MATE)
+        val count = focusCount(StudyModule.MATE, 10)
+        if (focus != null) {
+            val picks = PuzzleBank.pickForSkill(
+                PuzzleBank.load(this), focus, count, store.loadSkillOverrides(),
+            )
+            if (picks.puzzles.isNotEmpty()) {
+                if (picks.relaxed) toast(picks.note)
+                StudySession.start(
+                    picks.puzzles, StudySession.Mode.PRACTICE, StudyModule.MATE,
+                    skillId = focus.id,
+                )
+                startActivity(Intent(this, PuzzleActivity::class.java))
+                return
+            }
+        }
         // 按等级定连杀难度区间：1-3 级练 1-3 步杀，4-6 级 2-4 步，7+ 级 3-6 步。
         val (minSteps, maxSteps) = when {
             level <= 3 -> 1 to 3
             level <= 6 -> 2 to 4
             else -> 3 to 6
         }
-        val count = recipeItems(StudyModule.MATE, 10)
         val puzzles = PuzzleBank.pickRange(this, minSteps, maxSteps, count)
         if (puzzles.isEmpty()) {
             toast("题库暂无 $minSteps-$maxSteps 步杀题目。")
@@ -277,7 +350,22 @@ class DailyTrainingActivity : AppCompatActivity() {
             return
         }
         val level = store.loadLevel().let { if (it == 0) 5 else it }
-        val count = recipeItems(module, fallbackCount)
+        val focus = focusFor(module)
+        val count = focusCount(module, fallbackCount)
+        if (focus != null) {
+            val picks = PuzzleBank.pickForSkill(
+                PuzzleBank.load(this), focus, count, store.loadSkillOverrides(),
+            )
+            if (picks.puzzles.isNotEmpty()) {
+                if (picks.relaxed) toast(picks.note)
+                StudySession.start(
+                    picks.puzzles, StudySession.Mode.PRACTICE, module,
+                    skillId = focus.id,
+                )
+                startActivity(Intent(this, PuzzleActivity::class.java))
+                return
+            }
+        }
         val puzzles = PuzzleBank.pickCategory(this, category, count, level)
         if (puzzles.isEmpty()) {
             toast("题库里${RecipeEngine.label(module)}题材的题目还不够，先做杀法训练。")
@@ -350,6 +438,17 @@ class DailyTrainingActivity : AppCompatActivity() {
             .setNegativeButton("取消", null)
             .create()
 
+        // 诊断主攻是战术知识点时，置顶一个"按方案练"入口。
+        focusFor(StudyModule.MIDDLEGAME)?.let { skill ->
+            addRow(
+                "主攻 · ${skill.name} · ${plan?.budget ?: Curriculum.TARGET_PER_SKILL} 题",
+                "按下一步方案优先进这个知识点",
+            ) {
+                dialog.dismiss()
+                startTacticPractice(skill, plan?.budget)
+            }
+            divider()
+        }
         addRow("随机出题（六个知识点混合）", "每次按知识点轮转抽题，练综合判断") {
             dialog.dismiss()
             startRandomTacticPractice()
@@ -397,8 +496,8 @@ class DailyTrainingActivity : AppCompatActivity() {
         startActivity(Intent(this, PuzzleActivity::class.java))
     }
 
-    private fun startTacticPractice(skill: CourseSkill) {
-        val count = recipeItems(StudyModule.MIDDLEGAME, Curriculum.TARGET_PER_SKILL)
+    private fun startTacticPractice(skill: CourseSkill, countOverride: Int? = null) {
+        val count = countOverride ?: recipeItems(StudyModule.MIDDLEGAME, Curriculum.TARGET_PER_SKILL)
         val picks = PuzzleBank.pickForSkill(
             PuzzleBank.load(this),
             skill,
@@ -419,12 +518,13 @@ class DailyTrainingActivity : AppCompatActivity() {
         startActivity(Intent(this, PuzzleActivity::class.java))
     }
 
-    /** 实战默认带任务：完成几盘、留意最弱项；不领任务也可以直接下。 */
+    /** 实战默认带任务：完成几盘、留意主攻知识点；不领任务也可以直接下。 */
     private fun startPlay() {
         val target = recipeItems(StudyModule.PLAY, 1)
-        val weakest = StrengthProfile.weakest(store.loadProgress())
+        val focusName = plan?.focus?.skill?.name ?: StrengthProfile.weakest(store.loadProgress())
+            ?.let { RecipeEngine.label(it) }
         val task = "本次任务：完成 $target 盘" +
-            (weakest?.let { "，留意${RecipeEngine.label(it)}" } ?: "") +
+            (focusName?.let { "，留意「$it」在实战里能不能用出来" } ?: "") +
             "。\n对手只按 AI 强度适配，不让子、不让先。"
         MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
@@ -440,8 +540,9 @@ class DailyTrainingActivity : AppCompatActivity() {
     }
 
     private fun startOpeningQuiz() {
-        val count = recipeItems(StudyModule.OPENING, 5).coerceIn(1, 20)
-        val questions = OpeningQuestions.pickMany(count)
+        val focusOpening = focusFor(StudyModule.OPENING) != null
+        val count = (if (focusOpening) plan?.budget else null) ?: recipeItems(StudyModule.OPENING, 5)
+        val questions = OpeningQuestions.pickMany(count.coerceIn(1, 20))
         if (questions.isEmpty()) {
             toast("开局题库为空。")
             return
