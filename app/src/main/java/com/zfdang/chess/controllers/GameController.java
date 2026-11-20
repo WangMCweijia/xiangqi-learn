@@ -172,6 +172,13 @@ public class GameController implements EngineListener, SearchListener {
 
     public Settings settings = null;
 
+    /** 本页面的存档位；学习中心与首页休闲对弈各用各的，避免互相覆盖。 */
+    private String saveFileName = Game.SAVE_FILENAME;
+
+    public void setSaveFileName(String fileName) {
+        this.saveFileName = fileName == null ? Game.SAVE_FILENAME : fileName;
+    }
+
     public void toggleShowTrends() {
         isShowTrends = !isShowTrends;
     }
@@ -1072,7 +1079,7 @@ public class GameController implements EngineListener, SearchListener {
     public void saveGameStatus() {
         // save game status
         try {
-            game.saveToFile(ChessApp.getContext());
+            game.saveToFile(ChessApp.getContext(), saveFileName);
             Log.d("GameController", "Game status saved");
         } catch (IOException e) {
             Log.e("GameController", "Failed to save game status" + e);
@@ -1082,7 +1089,7 @@ public class GameController implements EngineListener, SearchListener {
     public void loadGameStatus() {
         // load game status
         try {
-            game = Game.loadFromFile(ChessApp.getContext());
+            game = Game.loadFromFile(ChessApp.getContext(), saveFileName);
             if (game.currentBoard.bRedGo) {
                 state = ControllerState.WAITING_FOR_USER;
             } else {

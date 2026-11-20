@@ -50,6 +50,12 @@
                 android:contentDescription="对弈设置"
                 android:tooltipText="对弈设置"
                 app:srcCompat="@drawable/tune" />
+            <ImageButton
+                android:id="@+id/immersivebt"
+                style="@style/Widget.Chess.Action"
+                android:contentDescription="沉浸模式"
+                android:tooltipText="沉浸模式"
+                app:srcCompat="@drawable/ic_fullscreen" />
         </LinearLayout>
         <com.zfdang.chess.views.FittedChessLayout
             android:id="@+id/chesslayout"

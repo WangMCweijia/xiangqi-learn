@@ -15,7 +15,8 @@ import java.util.List;
 public class Game implements Serializable {
     private static final long serialVersionUID = 1L;
 
-    private static final String SAVE_FILENAME = "GameSaveFile";
+    /** 学习中心那盘棋的默认存档名。首页休闲对弈用另一个存档位（或干脆不存），互不覆盖。 */
+    public static final String SAVE_FILENAME = "GameSaveFile";
 
     //  create public data class HistoryRecord
     public static class HistoryRecord implements Serializable {
@@ -242,13 +243,21 @@ public class Game implements Serializable {
     }
 
     public void saveToFile(Context context) throws IOException {
-        try (ObjectOutputStream oos = new ObjectOutputStream(context.openFileOutput(SAVE_FILENAME, Context.MODE_PRIVATE))) {
+        saveToFile(context, SAVE_FILENAME);
+    }
+
+    public void saveToFile(Context context, String fileName) throws IOException {
+        try (ObjectOutputStream oos = new ObjectOutputStream(context.openFileOutput(fileName, Context.MODE_PRIVATE))) {
             oos.writeObject(this);
         }
     }
 
     public static Game loadFromFile(Context context) throws IOException, ClassNotFoundException {
-        try (ObjectInputStream ois = new ObjectInputStream(context.openFileInput(SAVE_FILENAME))) {
+        return loadFromFile(context, SAVE_FILENAME);
+    }
+
+    public static Game loadFromFile(Context context, String fileName) throws IOException, ClassNotFoundException {
+        try (ObjectInputStream ois = new ObjectInputStream(context.openFileInput(fileName))) {
             Game game =  (Game) ois.readObject();
             game.possibleToPositions = new ArrayList<>();
             game.suggestedMoves = new ArrayList<>();
