@@ -87,10 +87,23 @@ data class PlanAction(
     val diagnosis: SkillDiagnosis?,
     val count: Int,
     val kind: Kind,
+    /** 今日完成量记账键：focus / secondary:&lt;skillId&gt; / play。 */
+    val key: String = "",
+    /** 这一步一共要完成多少（题或盘）。 */
+    val required: Int = count,
 ) {
     enum class Kind { FOCUS, CONSOLIDATE, PLAY }
 
     val skill: CourseSkill? get() = diagnosis?.skill
+
+    val label: String
+        get() = when (kind) {
+            Kind.FOCUS -> "主攻「${diagnosis?.name}」"
+            Kind.CONSOLIDATE -> "巩固「${diagnosis?.name}」"
+            Kind.PLAY -> "实战"
+        }
+
+    val unit: String get() = if (kind == Kind.PLAY) "盘" else "题"
 }
 
 /**
@@ -137,7 +150,7 @@ object SkillDiagnosisEngine {
      *
      * @param all           题库（用于统计可练题量与错题归因）
      * @param plannedItems  今日配方各模块题量（用于判断"完成量达标"）
-     * @param doneItems     今日各模块已完成题量
+     * @param planDone      今日队列各步骤已完成量（只统计从队列开练的答题，自由加练不计入）
      */
     fun diagnose(
         state: ProgressState,
@@ -147,7 +160,7 @@ object SkillDiagnosisEngine {
         overrides: Map<String, List<String>> = emptyMap(),
         openingCount: Int = OpeningQuestions.count(),
         plannedItems: Map<StudyModule, Int> = emptyMap(),
-        doneItems: Map<StudyModule, Int> = emptyMap(),
+        planDone: Map<String, Int> = emptyMap(),
         budgetMinutes: Int = 30,
         dueReviewCount: Int = 0,
     ): StudyPlan {
@@ -201,16 +214,20 @@ object SkillDiagnosisEngine {
             .take(2)
 
         val budget = budgetFor(budgetMinutes)
-        // 以今日配方里该模块的题量为准：方案卡、每日训练卡、实际开练必须用同一个数字。
+        // 以今日配方里该模块的题量为准：方案、队列、实际开练必须用同一个数字。
+        // 题库不够时再按可练量收敛，避免文案写 8 道、实际只有 5 道。
         val planned = focus?.let { plannedItems[it.module] ?: 0 } ?: 0
-        val target = if (planned > 0) minOf(planned, budget) else budget
+        val plannedTarget = if (planned > 0) minOf(planned, budget) else budget
+        val target = focus?.takeIf { it.available > 0 }
+            ?.let { minOf(plannedTarget, it.available) } ?: plannedTarget
         val minutes = planMinutesFor(target)
         val review = if (focus == null) 0 else minOf(3, dueReviewCount, target)
         val newCount = if (focus == null) 0 else (target - review).coerceAtLeast(0)
         val playGames = if (lv >= 5) 2 else 1
 
-        // 今日通过：完成量达标 + 当日该模块正确率 ≥75%。
-        val done = focus?.let { doneItems[it.module] ?: 0 } ?: 0
+        // 今日通过：队列完成量达标 + 当日该模块正确率 ≥75%。
+        // 完成量只取队列记账，自由加练不会把方案步骤"做满"。
+        val done = planDone[FOCUS_KEY] ?: 0
         val moduleToday = focus?.let { state.dailyLog.lastOrNull { d -> d.day == today }?.module(it.module) }
         val passed: Boolean? = when {
             focus == null -> null
@@ -411,58 +428,45 @@ object SkillDiagnosisEngine {
     /** 巩固步骤的题量（与方案文案里的 "3 题" 保持一致）。 */
     const val SECONDARY_COUNT = 3
 
-    /**
-     * 方案执行顺序：主攻 → 巩固（各 3 题）→ 实战收尾。
-     *
-     * 每次「按方案开练」只跑下一个还没完成的步骤：主攻完成后，
-     * 再点按钮就进第 2 步，而不是把同一项原样重练一遍。
-     */
-    fun nextAction(
-        plan: StudyPlan,
-        state: ProgressState,
-        today: Long,
-        doneItems: Map<StudyModule, Int>,
-        secondaryCount: Int = SECONDARY_COUNT,
-    ): PlanAction? {
-        val focus = plan.focus ?: return null
-        val day = state.dailyLog.lastOrNull { it.day == today }
-        if (!focusDone(plan, day, doneItems)) {
-            return PlanAction(focus, focusTarget(plan), PlanAction.Kind.FOCUS)
-        }
-        plan.secondary.firstOrNull { item ->
-            (day?.skill(item.skill.id)?.answered ?: 0) < secondaryCount
-        }?.let { return PlanAction(it, secondaryCount, PlanAction.Kind.CONSOLIDATE) }
-        if ((day?.games ?: 0) < plan.playGames) {
-            return PlanAction(null, plan.playGames, PlanAction.Kind.PLAY)
-        }
-        return null
-    }
+    /** 主攻步骤的记账键。 */
+    const val FOCUS_KEY = "focus"
 
-    /** 与 [nextAction] 同一套判定，用来给已完成的步骤打勾。 */
-    fun stepDone(
-        plan: StudyPlan,
-        state: ProgressState,
-        today: Long,
-        doneItems: Map<StudyModule, Int>,
-        secondaryCount: Int = SECONDARY_COUNT,
-    ): List<Boolean> {
-        val day = state.dailyLog.lastOrNull { it.day == today }
-        val focusCompleted = plan.focus != null && focusDone(plan, day, doneItems)
-        return listOf(focusCompleted) +
-            plan.secondary.map { (day?.skill(it.skill.id)?.answered ?: 0) >= secondaryCount } +
-            listOf((day?.games ?: 0) >= plan.playGames)
-    }
+    /** 实战步骤的记账键。 */
+    const val PLAY_KEY = "play"
 
-    /**
-     * 主攻是否完成：技能按自己的当日题量算，题库不足退回模块练时按模块完成量算。
-     * 两个口径取"任一达标"，避免技能窗口没记上而模块已经练完时卡在第一步。
-     */
-    private fun focusDone(plan: StudyPlan, day: DailyStat?, doneItems: Map<StudyModule, Int>): Boolean {
-        val focus = plan.focus ?: return false
+    fun secondaryKey(skillId: String): String = "secondary:$skillId"
+
+    /** 今日队列：主攻 → 巩固（各 3 题）→ 实战收尾。 */
+    fun queue(plan: StudyPlan): List<PlanAction> {
+        val focus = plan.focus ?: return emptyList()
         val target = focusTarget(plan)
-        val skillAnswered = day?.skill(focus.skill.id)?.answered ?: 0
-        return skillAnswered >= target || (doneItems[focus.module] ?: 0) >= target
+        return buildList {
+            add(PlanAction(focus, target, PlanAction.Kind.FOCUS, FOCUS_KEY, target))
+            plan.secondary.forEach { item ->
+                add(
+                    PlanAction(
+                        item, SECONDARY_COUNT, PlanAction.Kind.CONSOLIDATE,
+                        secondaryKey(item.skill.id), SECONDARY_COUNT,
+                    )
+                )
+            }
+            add(PlanAction(null, plan.playGames, PlanAction.Kind.PLAY, PLAY_KEY, plan.playGames))
+        }
     }
+
+    /**
+     * 队列里的下一步：只按队列记账推进，自由加练不影响进度。
+     * 返回的 [PlanAction.count] 是"还剩多少"，所以练了一半再点不会从头重练。
+     */
+    fun nextAction(plan: StudyPlan, planDone: Map<String, Int>): PlanAction? {
+        val step = queue(plan).firstOrNull { (planDone[it.key] ?: 0) < it.required } ?: return null
+        val remaining = (step.required - (planDone[step.key] ?: 0)).coerceAtLeast(1)
+        return step.copy(count = remaining)
+    }
+
+    /** 与 [nextAction] 同一套判定，用来给队列步骤打勾。 */
+    fun stepDone(plan: StudyPlan, planDone: Map<String, Int>): List<Boolean> =
+        queue(plan).map { (planDone[it.key] ?: 0) >= it.required }
 
     /** 主攻完成线：题库不够预算题量时，把这批题全练完就算完成这一步。 */
     private fun focusTarget(plan: StudyPlan): Int {

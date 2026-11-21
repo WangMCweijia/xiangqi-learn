@@ -15,7 +15,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="每日训练 · DAILY"
+            android:text="今日训练 · TODAY"
             android:textSize="12sp"
             android:textColor="@color/ui_muted"
             android:letterSpacing="0.12"
@@ -31,7 +31,7 @@
             android:textColor="@color/ui_ink"
             android:layout_marginTop="12dp"/>
 
-        <!-- 今日配方 -->
+        <!-- 今日队列：按顺序做完这一条就是今天的全部任务 -->
         <TextView
             android:id="@+id/daily_recipe"
             android:layout_width="match_parent"
@@ -42,15 +42,27 @@
             android:padding="14dp"
             android:layout_marginTop="16dp"/>
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/daily_continue"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="12dp"
+            android:text="继续今日训练　→"
+            android:textSize="15sp"
+            android:textColor="@color/white"
+            app:backgroundTint="@color/ui_red"
+            app:cornerRadius="16dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"/>
+
         <TextView
-            android:id="@+id/daily_evaluation"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textSize="14sp"
-            android:textColor="@color/ui_ink"
-            android:background="@drawable/ui_card"
-            android:padding="14dp"
-            android:layout_marginTop="12dp"/>
+            android:text="自由加练 · 不计入今日方案"
+            android:textSize="12sp"
+            android:textColor="@color/ui_muted"
+            android:letterSpacing="0.12"
+            android:layout_marginTop="24dp"/>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/daily_mate"

@@ -16,7 +16,6 @@ import com.zfdang.chess.study.Curriculum
 import com.zfdang.chess.study.CourseProgress
 import com.zfdang.chess.study.CurriculumMigration
 import com.zfdang.chess.study.DailyEvaluator
-import com.zfdang.chess.study.DailyRecipe
 import com.zfdang.chess.study.LevelModel
 import com.zfdang.chess.study.LevelReview
 import com.zfdang.chess.study.LevelReviewEngine
@@ -29,6 +28,7 @@ import com.zfdang.chess.study.SkillAttribution
 import com.zfdang.chess.study.SkillDiagnosisEngine
 import com.zfdang.chess.study.StrengthProfile
 import com.zfdang.chess.study.StudyModule
+import com.zfdang.chess.study.StudyPlan
 import com.zfdang.chess.study.StudySession
 import com.zfdang.chess.study.StudyStore
 import com.zfdang.chess.study.WrongItem
@@ -61,13 +61,6 @@ class StudyHubActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.hub_review).setOnClickListener { showErrorBook() }
         findViewById<Button>(R.id.hub_level_history).setOnClickListener { showLevelHistory() }
-        // 方案卡上的"按方案开练"不是只跳每日训练页，而是直接把主攻模块练起来。
-        findViewById<Button>(R.id.hub_plan_start).setOnClickListener {
-            startActivity(
-                Intent(this, DailyTrainingActivity::class.java)
-                    .putExtra(DailyTrainingActivity.EXTRA_START_FOCUS, true)
-            )
-        }
         // 定级不是一次性的：棋力会变，配方也要跟着变，所以随时允许重新测评。
         findViewById<Button>(R.id.hub_reassess).setOnClickListener { confirmReassess() }
     }
@@ -170,7 +163,6 @@ class StudyHubActivity : AppCompatActivity() {
             dailyCard.visibility = LinearLayout.GONE
             findViewById<LinearLayout>(R.id.hub_course_card).visibility = LinearLayout.GONE
             findViewById<LinearLayout>(R.id.hub_review_card).visibility = LinearLayout.GONE
-            findViewById<LinearLayout>(R.id.hub_plan_card).visibility = LinearLayout.GONE
             reassess.visibility = LinearLayout.GONE
             return
         }
@@ -194,6 +186,7 @@ class StudyHubActivity : AppCompatActivity() {
         val budgetMinutes = store.loadBudget()
         val dueCount = ProgressTracker.dueReviews(progress, today)
         // 先做一次不带配方题量的诊断：只为了拿到主攻技能，生成带主攻标注的配方。
+        val planDone = store.loadPlanDone(today)
         val prePlan = SkillDiagnosisEngine.diagnose(
             state = progress,
             level = level,
@@ -202,7 +195,7 @@ class StudyHubActivity : AppCompatActivity() {
             overrides = overrides,
             openingCount = OpeningQuestions.count(),
             plannedItems = emptyMap(),
-            doneItems = store.loadRecipeDone(today),
+            planDone = planDone,
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
         )
@@ -231,9 +224,7 @@ class StudyHubActivity : AppCompatActivity() {
                 focusBudget = focusBudget,
             ).also { store.saveRecipe(today, it, budgetMinutes) }
         }
-        findViewById<Button>(R.id.hub_daily).text = "每日训练　 →\n" + dailyHeadline(todayRecipe, today)
-
-        // 方案卡：拿真实配方题量再诊断一次，才能算"今日是否通过"。
+        // 今日训练是唯一入口：队列进度、通过结果、诊断依据都写在这一张卡上。
         val plan = SkillDiagnosisEngine.diagnose(
             state = progress,
             level = level,
@@ -244,21 +235,18 @@ class StudyHubActivity : AppCompatActivity() {
             // 同一模块可能有多条任务（主练 + 错题复习），题量要相加；associate 会被后一条覆盖。
             plannedItems = todayRecipe.tasks.groupBy { it.module }
                 .mapValues { (_, tasks) -> tasks.sumOf { it.items } },
-            doneItems = store.loadRecipeDone(today),
+            planDone = store.loadPlanDone(today),
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
         )
-        findViewById<LinearLayout>(R.id.hub_plan_card).visibility = LinearLayout.VISIBLE
-        findViewById<TextView>(R.id.hub_plan_headline).text = plan.headline
-        // 方案卡只讲"为什么练这个"：诊断证据（近几盘各阶段失分 + 双轨结论）。
-        // 步骤、题量、通过线都在每日训练页展开，避免两处重复。
-        findViewById<TextView>(R.id.hub_plan_body).text = plan.gameNote
-        findViewById<TextView>(R.id.hub_plan_pass).text = ""
-        findViewById<TextView>(R.id.hub_plan_pass).visibility = View.GONE
-        // 今日完成量跟随每日训练卡展示，与配方里的模块题量是同一份数据。
+        findViewById<Button>(R.id.hub_daily).text =
+            "今日训练　 →\n" + queueHeadline(plan, store.loadPlanDone(today))
         val passText = SkillDiagnosisEngine.todayPassText(plan)
-        findViewById<TextView>(R.id.hub_daily_summary).text =
-            dailyDetail(todayRecipe) + if (passText.isEmpty()) "" else "\n$passText"
+        findViewById<TextView>(R.id.hub_daily_summary).text = buildString {
+            append(plan.flow)
+            if (passText.isNotEmpty()) append("\n").append(passText)
+            if (plan.gameNote.isNotEmpty()) append("\n").append(plan.gameNote)
+        }
 
         // 错题本：常驻入口，只要有错题就能看到，点进去按模块立即重做。
         val reviewItems = ProgressTracker.allReviewItems(progress)
@@ -294,28 +282,17 @@ class StudyHubActivity : AppCompatActivity() {
             }
     }
 
-    /** 每日训练入口第一行：总量 + 完成度。 */
-    private fun dailyHeadline(recipe: DailyRecipe, today: Long): String {
-        val done = store.loadRecipeDone(today)
-        // 同模块有多条任务时先合并题量再和完成量比较，否则会重复计数（8 做完显示成 12）。
-        val targets = recipe.tasks.filter { it.items > 0 }
-            .groupBy { it.module }
-            .mapValues { (_, tasks) -> tasks.sumOf { it.items } }
-        val planned = targets.values.sum()
-        val finished = targets.entries.sumOf { (module, target) ->
-            (done[module] ?: 0).coerceAtMost(target)
-        }
-        return "今日约 ${recipe.tasks.sumOf { it.minutes }} 分钟，已完成 $finished/$planned"
+    /** 今日训练入口第一行：队列走到第几步、这一步还差多少。 */
+    private fun queueHeadline(plan: StudyPlan, done: Map<String, Int>): String {
+        val steps = SkillDiagnosisEngine.queue(plan)
+        if (steps.isEmpty()) return "本级技能已达标 · 参加晋级测试"
+        val marks = SkillDiagnosisEngine.stepDone(plan, done)
+        val index = marks.indexOfFirst { !it }
+        if (index < 0) return "今日方案已完成 · 可自由加练"
+        val step = steps[index]
+        val finished = (done[step.key] ?: 0).coerceAtMost(step.required)
+        return "第 ${index + 1}/${steps.size} 步 · ${step.label}　$finished/${step.required}${step.unit}"
     }
-
-    /** 每日训练入口第二行：各模块题量。 */
-    private fun dailyDetail(recipe: DailyRecipe): String = recipe.tasks
-        .filter { it.items > 0 }
-        .joinToString("　") { task ->
-            // 错题复习和主练同属一个模块，标签要分开，否则会出现"杀法 8　杀法 4"。
-            val label = if (task.reason.startsWith("错题复习")) "错题复习" else RecipeEngine.label(task.module)
-            "$label ${task.items}" + if (task.module == StudyModule.PLAY) "盘" else "题"
-        }
 
     // ---------- 测评 ----------
 

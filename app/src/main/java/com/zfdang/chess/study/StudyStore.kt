@@ -168,10 +168,39 @@ class StudyStore(context: Context) {
             .apply()
     }
 
-    /** 当日各模块已完成的题量（结算回写，用于 Hub 显示 8/8）。 */
-    fun loadRecipeDone(epochDay: Long): Map<StudyModule, Int> {
-        if (prefs.getLong(KEY_RECIPE_DONE_DAY, -1) != epochDay) return emptyMap()
-        val json = prefs.getString(KEY_RECIPE_DONE, null) ?: return emptyMap()
+    /**
+     * 今日队列各步骤已完成量：键为 focus / secondary:&lt;skillId&gt; / play。
+     * 只有从今日队列开练的答题才记在这里，自由加练记在 [loadFreeDone]。
+     */
+    fun loadPlanDone(epochDay: Long): Map<String, Int> {
+        if (prefs.getLong(KEY_PLAN_DONE_DAY, -1) != epochDay) return emptyMap()
+        val json = prefs.getString(KEY_PLAN_DONE, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(json)
+            val result = mutableMapOf<String, Int>()
+            obj.keys().forEach { key -> result[key] = obj.getInt(key) }
+            result
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun addPlanDone(epochDay: Long, key: String, count: Int) {
+        if (count <= 0 || key.isEmpty()) return
+        val current = loadPlanDone(epochDay).toMutableMap()
+        current[key] = (current[key] ?: 0) + count
+        val obj = JSONObject()
+        for ((k, n) in current) obj.put(k, n)
+        prefs.edit()
+            .putLong(KEY_PLAN_DONE_DAY, epochDay)
+            .putString(KEY_PLAN_DONE, obj.toString())
+            .apply()
+    }
+
+    /** 今日自由加练量：不计入今日方案，只在页面上单列显示。 */
+    fun loadFreeDone(epochDay: Long): Map<StudyModule, Int> {
+        if (prefs.getLong(KEY_FREE_DONE_DAY, -1) != epochDay) return emptyMap()
+        val json = prefs.getString(KEY_FREE_DONE, null) ?: return emptyMap()
         return try {
             val obj = JSONObject(json)
             val result = mutableMapOf<StudyModule, Int>()
@@ -184,15 +213,15 @@ class StudyStore(context: Context) {
         }
     }
 
-    fun addRecipeDone(epochDay: Long, module: StudyModule, count: Int) {
+    fun addFreeDone(epochDay: Long, module: StudyModule, count: Int) {
         if (count <= 0) return
-        val current = loadRecipeDone(epochDay).toMutableMap()
+        val current = loadFreeDone(epochDay).toMutableMap()
         current[module] = (current[module] ?: 0) + count
         val obj = JSONObject()
         for ((m, n) in current) obj.put(m.name, n)
         prefs.edit()
-            .putLong(KEY_RECIPE_DONE_DAY, epochDay)
-            .putString(KEY_RECIPE_DONE, obj.toString())
+            .putLong(KEY_FREE_DONE_DAY, epochDay)
+            .putString(KEY_FREE_DONE, obj.toString())
             .apply()
     }
 
@@ -207,8 +236,10 @@ class StudyStore(context: Context) {
         /** 配方结构/题量算法变更时 +1，旧缓存自动失效。 */
         const val RECIPE_VERSION = 2
         const val KEY_RECIPE_JSON = "recipe_json"
-        const val KEY_RECIPE_DONE_DAY = "recipe_done_day"
-        const val KEY_RECIPE_DONE = "recipe_done"
+        const val KEY_PLAN_DONE_DAY = "plan_done_day"
+        const val KEY_PLAN_DONE = "plan_done"
+        const val KEY_FREE_DONE_DAY = "free_done_day"
+        const val KEY_FREE_DONE = "free_done"
         const val KEY_CURRICULUM_VERSION = "curriculum_version"
         const val KEY_VERIFIED_LEVEL = "verified_level"
         const val KEY_SKILL_OVERRIDES = "skill_overrides"

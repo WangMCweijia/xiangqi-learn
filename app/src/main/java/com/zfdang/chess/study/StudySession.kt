@@ -39,6 +39,11 @@ object StudySession {
     /** 关卡会话对应的等级（定位 = 当前级，晋级 = 要离开的那一级）。 */
     var gateLevel: Int = 0
     /**
+     * 本次练习属于今日队列的第几步（focus / secondary:&lt;skillId&gt; / play）。
+     * null = 自由加练，不计入今日方案完成度。
+     */
+    var planStepKey: String? = null
+    /**
      * 本次是"错题重做"会话：错题队列由 settleReview 统一结算，
      * 普通训练才走 recordAnswer 新增错题，避免同一题被结算两次、复习间隔被跳级。
      */
@@ -54,6 +59,7 @@ object StudySession {
         skillId: String? = null,
         gate: Gate = Gate.NONE,
         gateLevel: Int = 0,
+        planStepKey: String? = null,
     ) {
         puzzles = list
         index = 0
@@ -65,6 +71,7 @@ object StudySession {
         this.skillId = skillId
         this.gate = gate
         this.gateLevel = gateLevel
+        this.planStepKey = planStepKey
     }
 
     /** 取走关卡会话结果（取一次即清空标记）；非关卡或已取过返回 null。 */

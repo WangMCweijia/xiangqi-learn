@@ -532,8 +532,14 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         store.saveProgress(state)
         // 当日的方案完成量按"做完一题记一题"落库：不再依赖回到上一页时补记，
         // 这样中途退出、直接返回学习中心都能看到真实进度。
+        // 只有从今日队列开练的题才计入方案；自由加练单独记账，不把方案步骤做满。
         if (mode == StudySession.Mode.PRACTICE) {
-            store.addRecipeDone(today, module, 1)
+            val stepKey = StudySession.planStepKey
+            if (stepKey != null) {
+                store.addPlanDone(today, stepKey, 1)
+            } else {
+                store.addFreeDone(today, module, 1)
+            }
         }
     }
 
