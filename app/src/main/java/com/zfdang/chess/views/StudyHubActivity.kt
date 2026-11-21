@@ -59,9 +59,12 @@ class StudyHubActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.hub_review).setOnClickListener { showErrorBook() }
         findViewById<Button>(R.id.hub_level_history).setOnClickListener { showLevelHistory() }
-        // 方案卡上的"按方案开练"直接进每日训练页（那里按主攻技能选题）。
+        // 方案卡上的"按方案开练"不是只跳每日训练页，而是直接把主攻模块练起来。
         findViewById<Button>(R.id.hub_plan_start).setOnClickListener {
-            startActivity(Intent(this, DailyTrainingActivity::class.java))
+            startActivity(
+                Intent(this, DailyTrainingActivity::class.java)
+                    .putExtra(DailyTrainingActivity.EXTRA_START_FOCUS, true)
+            )
         }
         // 定级不是一次性的：棋力会变，配方也要跟着变，所以随时允许重新测评。
         findViewById<Button>(R.id.hub_reassess).setOnClickListener { confirmReassess() }
