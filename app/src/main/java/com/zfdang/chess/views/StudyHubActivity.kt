@@ -204,13 +204,22 @@ class StudyHubActivity : AppCompatActivity() {
         )
         findViewById<LinearLayout>(R.id.hub_plan_card).visibility = LinearLayout.VISIBLE
         findViewById<TextView>(R.id.hub_plan_headline).text = plan.headline
+        // 已完成的步骤打勾：主攻做完后按钮会进第 2 步，卡片上要能看出走到哪了。
+        val stepDone = if (plan.focus != null) {
+            SkillDiagnosisEngine.stepDone(plan, progress, today, store.loadRecipeDone(today))
+        } else {
+            emptyList()
+        }
         findViewById<TextView>(R.id.hub_plan_body).text = buildString {
             val showFocusLine = plan.focus != null
             if (showFocusLine) {
                 append(plan.focusLine)
                 append("\n")
             }
-            append(plan.steps.joinToString("\n"))
+            plan.steps.forEachIndexed { index, line ->
+                append(if (index < stepDone.size && stepDone[index]) "✓ $line" else line)
+                if (index != plan.steps.lastIndex) append("\n")
+            }
             if (plan.gameNote.isNotEmpty()) {
                 append("\n\n")
                 append(plan.gameNote)

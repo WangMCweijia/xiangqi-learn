@@ -80,6 +80,17 @@ data class StudyPlan(
     }
 }
 
+/** 方案里的一个可执行步骤；[diagnosis] 为 null 表示收尾实战。 */
+data class PlanAction(
+    val diagnosis: SkillDiagnosis?,
+    val count: Int,
+    val kind: Kind,
+) {
+    enum class Kind { FOCUS, CONSOLIDATE, PLAY }
+
+    val skill: CourseSkill? get() = diagnosis?.skill
+}
+
 /**
  * 练习 + 实战双轨诊断。
  *
@@ -359,6 +370,57 @@ object SkillDiagnosisEngine {
                 "样本还不够分层：先把今日主攻跑完，练满 10 题 / 3 盘后再看这条结论。"
         }
         return "双轨诊断：$practiceText，$playText。\n$verdict"
+    }
+
+    /** 巩固步骤的题量（与方案文案里的 "3 题" 保持一致）。 */
+    const val SECONDARY_COUNT = 3
+
+    /**
+     * 方案执行顺序：主攻 → 巩固（各 3 题）→ 实战收尾。
+     *
+     * 每次「按方案开练」只跑下一个还没完成的步骤：主攻完成后，
+     * 再点按钮就进第 2 步，而不是把同一项原样重练一遍。
+     */
+    fun nextAction(
+        plan: StudyPlan,
+        state: ProgressState,
+        today: Long,
+        doneItems: Map<StudyModule, Int>,
+        secondaryCount: Int = SECONDARY_COUNT,
+    ): PlanAction? {
+        val focus = plan.focus ?: return null
+        val day = state.dailyLog.lastOrNull { it.day == today }
+        if ((doneItems[focus.module] ?: 0) < focusTarget(plan)) {
+            return PlanAction(focus, plan.budget, PlanAction.Kind.FOCUS)
+        }
+        plan.secondary.firstOrNull { item ->
+            (day?.skill(item.skill.id)?.answered ?: 0) < secondaryCount
+        }?.let { return PlanAction(it, secondaryCount, PlanAction.Kind.CONSOLIDATE) }
+        if ((day?.games ?: 0) < plan.playGames) {
+            return PlanAction(null, plan.playGames, PlanAction.Kind.PLAY)
+        }
+        return null
+    }
+
+    /** 与 [nextAction] 同一套判定，用来在方案卡上给已完成的步骤打勾。 */
+    fun stepDone(
+        plan: StudyPlan,
+        state: ProgressState,
+        today: Long,
+        doneItems: Map<StudyModule, Int>,
+        secondaryCount: Int = SECONDARY_COUNT,
+    ): List<Boolean> {
+        val day = state.dailyLog.lastOrNull { it.day == today }
+        val focusDone = plan.focus?.let { (doneItems[it.module] ?: 0) >= focusTarget(plan) } ?: false
+        return listOf(focusDone) +
+            plan.secondary.map { (day?.skill(it.skill.id)?.answered ?: 0) >= secondaryCount } +
+            listOf((day?.games ?: 0) >= plan.playGames)
+    }
+
+    /** 主攻完成线：题库不够预算题量时，把这批题全练完就算完成这一步。 */
+    private fun focusTarget(plan: StudyPlan): Int {
+        val available = plan.focus?.available ?: return plan.target
+        return if (available > 0) minOf(plan.target, available) else plan.target
     }
 
     /** 今日是否通过（给结算与卡片用）。 */
