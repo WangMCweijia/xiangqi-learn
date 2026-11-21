@@ -300,14 +300,14 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         }
         val boardParams = binding.chesslayout.layoutParams as ViewGroup.MarginLayoutParams
         val available = binding.root.height - binding.root.paddingTop - binding.root.paddingBottom - fixedHeight - boardParams.topMargin - boardParams.bottomMargin
-        // 方案 E：沉浸模式满宽 + 纵向拉伸到 1:1.45，格子变高但棋子仍是正圆；
-        // 普通模式保持棋谱原始长宽比，避免和复盘面板抢高度时棋盘变形。
+        // 棋盘保持原始长宽比（约 1.08）：沉浸模式只占满宽度，不再纵向拉伸格子。
+        // 之前拉到 1:1.45 会把方格拉成长方形，看着就不像棋盘了。
         val width = (content.width - content.paddingLeft - content.paddingRight).coerceAtLeast(1)
-        val preferred = if (isImmersive) 1.45f else ChessView.BOARD_HEIGHT.toFloat() / ChessView.BOARD_WIDTH
+        val preferred = ChessView.BOARD_HEIGHT.toFloat() / ChessView.BOARD_WIDTH
         val fullWidthHeight = (width * preferred).toInt()
         val height = minOf(fullWidthHeight, available.coerceAtLeast(0))
-        // 沉浸模式若高度不够就按可用高度等比收敛，宁可格子矮一点也不裁掉底边。
-        val aspect = if (isImmersive && height > 0 && height < fullWidthHeight) {
+        // 高度不够时按可用高度等比收敛，宁可整体小一点也不裁掉底边。
+        val aspect = if (height > 0 && height < fullWidthHeight) {
             height.toFloat() / width
         } else {
             preferred

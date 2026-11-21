@@ -214,7 +214,7 @@ object Curriculum {
             listOf(
                 theory("theory-value", "子力价值与交换", "知道车马炮兵的轻重，交换前先算清得失。"),
                 skill("mate-2", SkillDomain.MATE, "二步杀", "连算两步：自己的杀着，对方的应手。", 2, 2),
-                skill("endgame-2", SkillDomain.ENDGAME, "车兵收宫", "少子力局面下用车兵把王逼到角落。", 4, 5, PuzzleCategory.ENDGAME),
+                skill("endgame-2", SkillDomain.ENDGAME, "车兵收宫", "少子力局面下用车兵把王逼到角落。", 3, 4, PuzzleCategory.ENDGAME),
                 opening("opening-taboo", "开局禁忌", "贪小兵、重复走子、出子迟缓，三样都吃亏。"),
             ),
         ),
@@ -223,7 +223,7 @@ object Curriculum {
             listOf(
                 theory("theory-initiative", "先手与主动权", "先手不是走得快，是逼对方应。"),
                 skill("mate-3", SkillDomain.MATE, "二步杀巩固", "稳定在两步内找到正解，减少漏算。", 2, 3),
-                skill("endgame-3", SkillDomain.ENDGAME, "车炮收宫", "车炮配合封锁、逼王入角。", 5, 6, PuzzleCategory.ENDGAME),
+                skill("endgame-3", SkillDomain.ENDGAME, "车炮收宫", "车炮配合封锁、逼王入角。", 4, 5, PuzzleCategory.ENDGAME),
                 skill("tactics-1", SkillDomain.TACTICS, "牵制", "首着先牵住防守子：它动一步就露王，只能看着杀势落下来。", 2, 4, motif = TacticMotifs.PIN),
                 opening("opening-first", "主流第一手", "中炮、飞相、仙人指路各自的想法。"),
             ),
@@ -232,8 +232,8 @@ object Curriculum {
             4, CurriculumStage.BEGINNER, "三步杀成型，中局学闪击与引离。",
             listOf(
                 skill("mate-4", SkillDomain.MATE, "三步杀", "完整算清三步连杀，注意对方的顽强应手。", 3, 3),
-                skill("endgame-4", SkillDomain.ENDGAME, "马炮收宫", "马炮配合比车更讲究次序。", 6, 7, PuzzleCategory.ENDGAME),
-                skill("tactics-2", SkillDomain.TACTICS, "闪击", "把挡住线的子一让，车炮的杀线立刻亮出来。", 4, 5, motif = TacticMotifs.DISCOVERY),
+                skill("endgame-4", SkillDomain.ENDGAME, "马炮收宫", "马炮配合比车更讲究次序。", 5, 6, PuzzleCategory.ENDGAME),
+                skill("tactics-2", SkillDomain.TACTICS, "闪击", "把挡住线的子一让，车炮的杀线立刻亮出来。", 3, 4, motif = TacticMotifs.DISCOVERY),
                 opening("opening-screen", "中炮对屏风马", "认识最主流布局的基本阵型。"),
             ),
         ),
@@ -241,8 +241,8 @@ object Curriculum {
             5, CurriculumStage.ELEMENTARY, "四步杀入门，布局开始有定式。",
             listOf(
                 skill("mate-5", SkillDomain.MATE, "三步杀巩固 + 四步杀入门", "三步步熟，四步题先求看清主线。", 3, 4),
-                skill("endgame-5", SkillDomain.ENDGAME, "车兵收宫", "少子力下用车兵把王逼到角落。", 7, 8, PuzzleCategory.ENDGAME),
-                skill("tactics-3", SkillDomain.TACTICS, "兑子", "先兑掉最碍事的防守子，再按原计划入局。", 5, 6, motif = TacticMotifs.EXCHANGE),
+                skill("endgame-5", SkillDomain.ENDGAME, "车兵收宫", "少子力下用车兵把王逼到角落。", 5, 6, PuzzleCategory.ENDGAME),
+                skill("tactics-3", SkillDomain.TACTICS, "兑子", "先兑掉最碍事的防守子，再按原计划入局。", 4, 5, motif = TacticMotifs.EXCHANGE),
                 opening("opening-system", "常见布局定式", "中炮、仙人指路各记一套完整阵型。"),
                 replay("replay-1", "名局片段·短杀", "看真实对局里的入局手段，一题一问。", 1, 2),
             ),

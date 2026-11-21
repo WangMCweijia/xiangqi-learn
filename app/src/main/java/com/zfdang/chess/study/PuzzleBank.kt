@@ -163,11 +163,22 @@ object PuzzleBank {
         rng: Random = Random,
     ): List<Puzzle> {
         val filtered = filterCategory(all, category)
-        // 题材内再按等级收窄难度：低等级偏低步数，高等级偏高步数（题库不足时自动放宽）
+        // 题材内再按等级收窄难度：低等级只取低步数，中等级取中段，高等级才放开高步数。
+        // 之前 4–6 级直接取到 75% 分位，5 级会碰到 7 步残局，和测评等级明显对不上。
         val steps = filtered.map { it.steps }.sorted()
         if (steps.isEmpty()) return emptyList()
-        val lo = steps[(steps.size * (if (level <= 3) 0.0 else 0.25)).toInt().coerceIn(0, steps.size - 1)]
-        val hi = steps[(steps.size * (if (level >= 7) 1.0 else 0.75)).toInt().coerceIn(0, steps.size - 1)]
+        val loFrac = when {
+            level <= 3 -> 0.0
+            level <= 6 -> 0.15
+            else -> 0.45
+        }
+        val hiFrac = when {
+            level <= 3 -> 0.30
+            level <= 6 -> 0.50
+            else -> 1.0
+        }
+        val lo = steps[(steps.size * loFrac).toInt().coerceIn(0, steps.size - 1)]
+        val hi = steps[(steps.size * hiFrac).toInt().coerceIn(0, steps.size - 1)]
         val narrowed = filtered.filter { it.steps in lo..hi }
         val pool = if (narrowed.size >= count) narrowed else filtered
         return pool.shuffled(rng).take(count)

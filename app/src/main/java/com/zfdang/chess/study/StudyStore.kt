@@ -133,6 +133,13 @@ class StudyStore(context: Context) {
         prefs.edit().putInt(KEY_BUDGET, minutes.coerceIn(10, 120)).apply()
     }
 
+    /** 最近一次等级复核的日期（epochDay），同一天只复核一次。 */
+    fun loadLevelReviewDay(): Long = prefs.getLong(KEY_LEVEL_REVIEW_DAY, -1)
+
+    fun saveLevelReviewDay(day: Long) {
+        prefs.edit().putLong(KEY_LEVEL_REVIEW_DAY, day).apply()
+    }
+
     /** 生成配方的日期（epochDay），用于每日只生成一次缓存。 */
     fun loadRecipeDay(): Long = prefs.getLong(KEY_RECIPE_DAY, -1)
 
@@ -199,6 +206,7 @@ class StudyStore(context: Context) {
         const val KEY_CURRICULUM_VERSION = "curriculum_version"
         const val KEY_VERIFIED_LEVEL = "verified_level"
         const val KEY_SKILL_OVERRIDES = "skill_overrides"
+        const val KEY_LEVEL_REVIEW_DAY = "level_review_day"
     }
 }
 

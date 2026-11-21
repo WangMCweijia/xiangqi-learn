@@ -18,6 +18,8 @@ import com.zfdang.chess.study.CurriculumMigration
 import com.zfdang.chess.study.DailyEvaluator
 import com.zfdang.chess.study.DailyRecipe
 import com.zfdang.chess.study.LevelModel
+import com.zfdang.chess.study.LevelReview
+import com.zfdang.chess.study.LevelReviewEngine
 import com.zfdang.chess.study.OpeningQuestion
 import com.zfdang.chess.study.OpeningQuestions
 import com.zfdang.chess.study.PuzzleBank
@@ -89,14 +91,51 @@ class StudyHubActivity : AppCompatActivity() {
         } else {
             pendingOpeningQuestion = false
         }
+        // 每次回到学习中心都按最近表现复核一次等级（同一天只调一次）。
+        val review = reviewLevelIfNeeded()
         render()
-        showPracticeSummaryIfAny()
+        val summaryShown = showPracticeSummaryIfAny()
+        if (review != null) {
+            if (summaryShown) {
+                toast("等级已复核：${LevelModel.title(review.level)}（${review.level} 级）")
+            } else {
+                showLevelReview(review)
+            }
+        }
+    }
+
+    /**
+     * 等级复核：测评只是起点。
+     *
+     * 最近三天练习量够、正确率明显偏低时自动降一档，并写进棋力变化记录；
+     * 同一天只复核一次，刚定级当天不调，避免和测评结果自相矛盾。
+     */
+    private fun reviewLevelIfNeeded(): LevelReview? {
+        val today = LocalDate.now().toEpochDay()
+        if (store.loadLevelReviewDay() == today) return null
+        val review = LevelReviewEngine.review(store.loadLevel(), store.loadProgress(), today) ?: return null
+        store.saveLevelReviewDay(today)
+        store.recordLevel(review.level, today, "练习复核", review.note)
+        return review
+    }
+
+    private fun showLevelReview(review: LevelReview) {
+        MaterialAlertDialogBuilder(this)
+            .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
+            .setTitle("等级已复核")
+            .setMessage(
+                "${review.note}。\n\n" +
+                    "等级只是出题难度的标尺：练不动就先把难度降下来，把基本功练稳，之后再考上去。"
+            )
+            .setPositiveButton("好") { _, _ -> }
+            .setCancelable(true)
+            .show()
     }
 
     /** 课程页的技能训练结束后回到这里也给个收尾（完成量已在做题时逐题写回）。 */
-    private fun showPracticeSummaryIfAny() {
+    private fun showPracticeSummaryIfAny(): Boolean {
         val results = StudySession.consumePracticeResults()
-        if (results.isEmpty()) return
+        if (results.isEmpty()) return false
         val correct = results.count { it }
         val total = results.size
         val rate = (correct * 100) / total
@@ -112,6 +151,7 @@ class StudyHubActivity : AppCompatActivity() {
             .setPositiveButton("好") { _, _ -> }
             .setCancelable(true)
             .show()
+        return true
     }
 
     private fun render() {

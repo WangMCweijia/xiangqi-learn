@@ -73,3 +73,46 @@ object LevelModel {
         }
     }
 }
+
+/** 等级复核结果：按近期练习表现把等级往下调一档。 */
+data class LevelReview(
+    val previous: Int,
+    val level: Int,
+    val answered: Int,
+    val correct: Int,
+    val days: Int,
+) {
+    val accuracy: Double get() = if (answered > 0) correct.toDouble() / answered else 0.0
+
+    val note: String
+        get() = "近 $days 天练了 $answered 题，正确率 ${(accuracy * 100).toInt()}%，" +
+            "下调到 ${LevelModel.title(level)}（$level 级）"
+}
+
+/**
+ * 定期复核等级：测评只是起点，后续练习/实战表现明显跟不上时，等级要跟着降。
+ *
+ * 只看最近 [WINDOW_DAYS] 天的练习：至少 [MIN_DAYS] 天、[MIN_ANSWERS] 题，
+ * 正确率低于 [LOW_ACCURACY] 才下调一档；当天刚定级/刚调整过的不重复调。
+ */
+object LevelReviewEngine {
+    const val WINDOW_DAYS = 5
+    const val MIN_ANSWERS = 15
+    const val MIN_DAYS = 2
+    const val LOW_ACCURACY = 0.45
+
+    fun review(level: Int, state: ProgressState, today: Long): LevelReview? {
+        if (level <= LevelModel.MIN_LEVEL) return null
+        // 当天刚定级或刚调整过：先给一天真实练习数据，避免刚测评完就自相矛盾。
+        if (state.levelHistory.lastOrNull()?.day == today) return null
+        val from = today - (WINDOW_DAYS - 1)
+        val days = state.dailyLog.filter { it.day in from..today && it.answered > 0 }
+        if (days.size < MIN_DAYS) return null
+        val answered = days.sumOf { it.answered }
+        val correct = days.sumOf { it.correct }
+        if (answered < MIN_ANSWERS) return null
+        val accuracy = correct.toDouble() / answered
+        if (accuracy >= LOW_ACCURACY) return null
+        return LevelReview(level, level - 1, answered, correct, days.size)
+    }
+}

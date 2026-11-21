@@ -163,13 +163,13 @@ class CurriculumTest {
             puzzle("s5", fewPieces, 5),
             puzzle("s4b", manyPieces, 4),
         )
-        // 2 级：二步杀（2..2）+ 车兵收宫（ENDGAME 4..5）+ 开局常识
+        // 2 级：二步杀（2..2）+ 车兵收宫（ENDGAME 3..4）+ 开局常识
         val inv = Curriculum.inventory(all, Curriculum.of(2), openingCount = 7)
         val mate2 = inv.skills.single { it.skill.id == "mate-2" }
         assertEquals(1, mate2.available)
-        // ENDGAME 要求子力 ≤10：两道路多子的四步杀不算进来
+        // ENDGAME 要求子力 ≤10：两道路多子的四步杀不算进来；五步残局也超出本级范围
         val endgame2 = inv.skills.single { it.skill.id == "endgame-2" }
-        assertEquals(2, endgame2.available)
+        assertEquals(1, endgame2.available)
         val opening = inv.skills.single { it.skill.id == "opening-taboo" }
         assertEquals(7, opening.available)
     }
