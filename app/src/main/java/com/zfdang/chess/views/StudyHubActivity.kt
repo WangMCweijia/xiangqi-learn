@@ -93,7 +93,7 @@ class StudyHubActivity : AppCompatActivity() {
         showPracticeSummaryIfAny()
     }
 
-    /** 课程页的技能训练结束后回到这里也给个收尾（每日训练页的结果由那一页自己结算）。 */
+    /** 课程页的技能训练结束后回到这里也给个收尾（完成量已在做题时逐题写回）。 */
     private fun showPracticeSummaryIfAny() {
         val results = StudySession.consumePracticeResults()
         if (results.isEmpty()) return
@@ -101,7 +101,6 @@ class StudyHubActivity : AppCompatActivity() {
         val total = results.size
         val rate = (correct * 100) / total
         val moduleLabel = RecipeEngine.label(StudySession.module)
-        store.addRecipeDone(LocalDate.now().toEpochDay(), StudySession.module, total)
         render()
         MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
@@ -217,7 +216,14 @@ class StudyHubActivity : AppCompatActivity() {
                 append("\n")
             }
             plan.steps.forEachIndexed { index, line ->
-                append(if (index < stepDone.size && stepDone[index]) "✓ $line" else line)
+                val done = index < stepDone.size && stepDone[index]
+                if (done) {
+                    append("✓ ")
+                    append(line)
+                    append("　（已完成）")
+                } else {
+                    append(line)
+                }
                 if (index != plan.steps.lastIndex) append("\n")
             }
             if (plan.gameNote.isNotEmpty()) {
