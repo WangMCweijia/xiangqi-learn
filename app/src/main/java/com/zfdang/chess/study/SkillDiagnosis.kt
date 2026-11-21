@@ -390,7 +390,7 @@ object SkillDiagnosisEngine {
     ): PlanAction? {
         val focus = plan.focus ?: return null
         val day = state.dailyLog.lastOrNull { it.day == today }
-        if ((doneItems[focus.module] ?: 0) < plan.target) {
+        if ((doneItems[focus.module] ?: 0) < focusTarget(plan)) {
             return PlanAction(focus, plan.budget, PlanAction.Kind.FOCUS)
         }
         plan.secondary.firstOrNull { item ->
@@ -411,10 +411,16 @@ object SkillDiagnosisEngine {
         secondaryCount: Int = SECONDARY_COUNT,
     ): List<Boolean> {
         val day = state.dailyLog.lastOrNull { it.day == today }
-        val focusDone = plan.focus?.let { (doneItems[it.module] ?: 0) >= plan.target } ?: false
+        val focusDone = plan.focus?.let { (doneItems[it.module] ?: 0) >= focusTarget(plan) } ?: false
         return listOf(focusDone) +
             plan.secondary.map { (day?.skill(it.skill.id)?.answered ?: 0) >= secondaryCount } +
             listOf((day?.games ?: 0) >= plan.playGames)
+    }
+
+    /** 主攻完成线：题库不够预算题量时，把这批题全练完就算完成这一步。 */
+    private fun focusTarget(plan: StudyPlan): Int {
+        val available = plan.focus?.available ?: return plan.target
+        return if (available > 0) minOf(plan.target, available) else plan.target
     }
 
     /** 今日是否通过（给结算与卡片用）。 */
