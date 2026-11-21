@@ -57,6 +57,7 @@ object RecipeEngine {
      * @param focusSkillId   诊断出的主攻技能 ID（模块内选题优先练它）
      * @param focusModule    主攻技能所属模块（在其任务 reason 里标注）
      * @param focusLabel     主攻技能名（写进 reason，UI 直接展示）
+     * @param focusBudget    今日主攻题量：覆盖该模块的配方题量，保证与方案/开练一致
      */
     fun generate(
         level: Int,
@@ -68,6 +69,7 @@ object RecipeEngine {
         focusSkillId: String? = null,
         focusModule: StudyModule? = null,
         focusLabel: String = "",
+        focusBudget: Int = 0,
     ): DailyRecipe {
         val stage = CurriculumStage.of(level)
         val slots = STAGE_BASE.getValue(stage)
@@ -120,6 +122,25 @@ object RecipeEngine {
                 }
             }
             tasks.add(StudyTask(module, minutes, items, tier, reason))
+        }
+
+        // 主攻模块必须出现在今日配方里：本阶段没排到该模块（例如 4 级的中局）时补一条，
+        // 题量统一用诊断给的主攻预算，保证方案卡、配方、开练三处数字一致。
+        if (focusModule != null && focusBudget > 0) {
+            val idx = tasks.indexOfFirst { it.module == focusModule }
+            if (idx >= 0) {
+                tasks[idx] = tasks[idx].copy(items = focusBudget)
+            } else {
+                tasks.add(
+                    StudyTask(
+                        focusModule,
+                        (focusBudget * 2).coerceAtLeast(10),
+                        focusBudget,
+                        moduleTiers[focusModule] ?: 1,
+                        "主攻 · ${focusLabel.ifEmpty { label(focusModule) }}",
+                    ),
+                )
+            }
         }
 
         // 诊断主攻技能：不额外堆题量（题量由诊断方案里的预算决定），

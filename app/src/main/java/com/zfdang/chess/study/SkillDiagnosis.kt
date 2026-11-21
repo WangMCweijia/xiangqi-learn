@@ -199,16 +199,17 @@ object SkillDiagnosisEngine {
             .take(2)
 
         val budget = budgetFor(budgetMinutes)
-        val minutes = planMinutesFor(budget)
-        val review = if (focus == null) 0 else minOf(3, dueReviewCount)
-        val newCount = if (focus == null) 0 else (budget - review).coerceAtLeast(0)
+        // 以今日配方里该模块的题量为准：方案卡、每日训练卡、实际开练必须用同一个数字。
+        val planned = focus?.let { plannedItems[it.module] ?: 0 } ?: 0
+        val target = if (planned > 0) minOf(planned, budget) else budget
+        val minutes = planMinutesFor(target)
+        val review = if (focus == null) 0 else minOf(3, dueReviewCount, target)
+        val newCount = if (focus == null) 0 else (target - review).coerceAtLeast(0)
         val playGames = if (lv >= 5) 2 else 1
 
         // 今日通过：完成量达标 + 当日该模块正确率 ≥75%。
-        val planned = focus?.let { plannedItems[it.module] ?: 0 } ?: 0
         val done = focus?.let { doneItems[it.module] ?: 0 } ?: 0
         val moduleToday = focus?.let { state.dailyLog.lastOrNull { d -> d.day == today }?.module(it.module) }
-        val target = if (planned > 0) minOf(planned, budget) else budget
         val passed: Boolean? = when {
             focus == null -> null
             done == 0 && (moduleToday?.answered ?: 0) == 0 -> null
@@ -225,8 +226,21 @@ object SkillDiagnosisEngine {
                 if (isNotEmpty()) append("\n")
                 append(summary.text)
             }
+            // 实战最弱的阶段和今天的主攻模块不一致时，说清楚为什么先练别的，别让两条建议打架。
+            val worst = summary.worstPhase
+            if (worst != null && focus != null && worst != focus.module) {
+                if (isNotEmpty()) append("\n")
+                append("实战失分偏${worst.label()}，今天先补${focus.module.label()}样本；实战收尾时加 1 盘${worst.label()}专项。")
+            }
             if (isNotEmpty()) append("\n")
             append(dual)
+        }
+
+        // 技能样本为 0 但今天已按模块练过时，不能再说"还没有记录"——那会和完成量自相矛盾。
+        val focusStateText = when {
+            focus == null -> ""
+            focus.state == SkillState.NOT_STARTED && done > 0 -> "样本不足"
+            else -> focus.state.label
         }
 
         val headline = when {
@@ -237,22 +251,24 @@ object SkillDiagnosisEngine {
                 "主攻「${focus.name}」：正确率 ${pct(focus.accuracy)}，练习日 ${
                     focus.days
                 }/${SkillMastery.MIN_DAYS}，再练一组就能达标。"
+            focus.state == SkillState.NOT_STARTED && done > 0 ->
+                "主攻「${focus.name}」：今天已按模块练了 $done 题，这个技能还没有样本，继续把这一组练完。"
             focus.state == SkillState.NOT_STARTED ->
                 "本级先学「${focus.name}」：这项还没有记录，今天开个头。"
             else ->
                 "主攻「${focus.name}」：先攒够样本，再按结果决定加练还是换难度。"
         }
 
+        // 一行说清"练哪个技能、现在什么状态"；题量和通过线只在步骤里出现一次。
         val focusLine = if (focus == null) {
             "今日无主攻技能，保持实战与复盘。"
         } else {
-            "主攻 · ${focus.name}（${focus.module.label()}）：先做到期错题 $review 道，再补新题到 ${budget} 道" +
-                "（约 $minutes 分钟）；正确率 ≥${(StudyPlan.PASS_RATE * 100).toInt()}% 算通过。「${focus.state.label}」"
+            "主攻 · ${focus.name}（${focus.module.label()}）· $focusStateText"
         }
 
         val steps = buildList {
             if (focus != null) {
-                add("1. 主攻 ${focus.name}：到期错题 $review 道 + 新题 $newCount 道，共 $budget 道（约 $minutes 分钟）。")
+                add("1. 主攻 ${focus.name}：到期错题 $review 道 + 新题 $newCount 道，共 $target 道（约 $minutes 分钟）。")
                 secondary.forEachIndexed { index, item ->
                     add("${index + 2}. 巩固 ${item.name}：3 题（${item.state.label}）。")
                 }
@@ -361,7 +377,8 @@ object SkillDiagnosisEngine {
             practiceStrong && playWeak ->
                 "转化缺陷：练习能做对的，在实战里用不出来。先复盘 2 盘，再做 3 道实战同型题，最后下 1 盘限制条件对局（不悔棋 / 每步 ≥5 秒 / 大漏 ≤1）。"
             practiceWeak && playWeak ->
-                "知识点缺口：先把主攻技能刷到 8 题正确率 ≥80%，再回实战检验。"
+                "知识点缺口：先把主攻技能练到一组题正确率 ≥" +
+                    "${(StudyPlan.PASS_RATE * 100).toInt()}%，再回实战检验。"
             practiceWeak && playStrong ->
                 "题型不匹配：练习数据偏弱但实战能赢，先复测该技能，再换同知识点、不同步数的题。"
             practiceStrong && playStrong ->
@@ -390,8 +407,8 @@ object SkillDiagnosisEngine {
     ): PlanAction? {
         val focus = plan.focus ?: return null
         val day = state.dailyLog.lastOrNull { it.day == today }
-        if ((doneItems[focus.module] ?: 0) < focusTarget(plan)) {
-            return PlanAction(focus, plan.budget, PlanAction.Kind.FOCUS)
+        if (!focusDone(plan, day, doneItems)) {
+            return PlanAction(focus, focusTarget(plan), PlanAction.Kind.FOCUS)
         }
         plan.secondary.firstOrNull { item ->
             (day?.skill(item.skill.id)?.answered ?: 0) < secondaryCount
@@ -402,7 +419,7 @@ object SkillDiagnosisEngine {
         return null
     }
 
-    /** 与 [nextAction] 同一套判定，用来在方案卡上给已完成的步骤打勾。 */
+    /** 与 [nextAction] 同一套判定，用来给已完成的步骤打勾。 */
     fun stepDone(
         plan: StudyPlan,
         state: ProgressState,
@@ -411,10 +428,21 @@ object SkillDiagnosisEngine {
         secondaryCount: Int = SECONDARY_COUNT,
     ): List<Boolean> {
         val day = state.dailyLog.lastOrNull { it.day == today }
-        val focusDone = plan.focus?.let { (doneItems[it.module] ?: 0) >= focusTarget(plan) } ?: false
-        return listOf(focusDone) +
+        val focusCompleted = plan.focus != null && focusDone(plan, day, doneItems)
+        return listOf(focusCompleted) +
             plan.secondary.map { (day?.skill(it.skill.id)?.answered ?: 0) >= secondaryCount } +
             listOf((day?.games ?: 0) >= plan.playGames)
+    }
+
+    /**
+     * 主攻是否完成：技能按自己的当日题量算，题库不足退回模块练时按模块完成量算。
+     * 两个口径取"任一达标"，避免技能窗口没记上而模块已经练完时卡在第一步。
+     */
+    private fun focusDone(plan: StudyPlan, day: DailyStat?, doneItems: Map<StudyModule, Int>): Boolean {
+        val focus = plan.focus ?: return false
+        val target = focusTarget(plan)
+        val skillAnswered = day?.skill(focus.skill.id)?.answered ?: 0
+        return skillAnswered >= target || (doneItems[focus.module] ?: 0) >= target
     }
 
     /** 主攻完成线：题库不够预算题量时，把这批题全练完就算完成这一步。 */
@@ -425,13 +453,20 @@ object SkillDiagnosisEngine {
 
     /** 今日是否通过（给结算与卡片用）。 */
     fun todayPassText(plan: StudyPlan): String {
+        if (plan.focus == null) return ""
         val acc = plan.todayAccuracy?.let { "${(it * 100).toInt()}%" } ?: "—"
         val passed = when (plan.todayPassed) {
             true -> "已通过"
             false -> "未通过"
             null -> "未开始"
         }
-        return "今日主攻 ${plan.todayDone}/${plan.target} 题，正确率 $acc · $passed"
+        // 超额完成时不写 14/8，改成"已练多少、目标多少"，避免看起来像进度算错。
+        val count = if (plan.todayDone > plan.target) {
+            "今日已练 ${plan.todayDone} 题（目标 ${plan.target}，题量已达标）"
+        } else {
+            "今日主攻 ${plan.todayDone}/${plan.target} 题"
+        }
+        return "$count，正确率 $acc · $passed"
     }
 
     /** 供 UI 显示日期（最近练习日）。 */

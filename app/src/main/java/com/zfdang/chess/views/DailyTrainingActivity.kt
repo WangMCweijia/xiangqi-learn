@@ -120,6 +120,10 @@ class DailyTrainingActivity : AppCompatActivity() {
             dueReviewCount = dueCount,
         )
         val focus = prePlan.focus
+        // 与学习中心同一规则：主攻题量取预算与题库可练量的较小值，并写进今日配方。
+        val focusBudget = focus?.let { f ->
+            if (f.available > 0) minOf(prePlan.budget, f.available) else prePlan.budget
+        } ?: 0
         val cached = store.loadRecipe(today)?.takeIf {
             store.loadRecipeBudget() == budgetMinutes &&
                 it.trend == evaluation.trend &&
@@ -136,6 +140,7 @@ class DailyTrainingActivity : AppCompatActivity() {
                 focusSkillId = focus?.skill?.id,
                 focusModule = focus?.module,
                 focusLabel = focus?.skill?.name ?: "",
+                focusBudget = focusBudget,
             ).also { store.saveRecipe(today, it, budgetMinutes) }
         }
         val fullPlan = SkillDiagnosisEngine.diagnose(
@@ -145,21 +150,31 @@ class DailyTrainingActivity : AppCompatActivity() {
             all = bank,
             overrides = overrides,
             openingCount = OpeningQuestions.count(),
-            plannedItems = todayRecipe.tasks.associate { it.module to it.items },
+            // 同一模块可能有多条任务（主练 + 错题复习），题量要相加；associate 会被后一条覆盖。
+            plannedItems = todayRecipe.tasks.groupBy { it.module }
+                .mapValues { (_, tasks) -> tasks.sumOf { it.items } },
             doneItems = store.loadRecipeDone(today),
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
         )
         plan = fullPlan
 
-        // 诊断区：主攻知识点 + 今日通过线 + 实战双轨结论（替代原来的"今日倾斜"）。
+        // 诊断区：这里展开完整方案（主攻知识点 + 步骤 + 今日通过线 + 实战双轨结论）。
+        // 学习中心的方案卡只保留结论与证据，详细步骤统一放这一页。
         findViewById<TextView>(R.id.daily_evaluation).text = buildString {
             append("下一步方案\n")
             append(fullPlan.headline)
             append("\n")
             append(fullPlan.focusLine)
-            append("\n")
-            append(SkillDiagnosisEngine.todayPassText(fullPlan))
+            fullPlan.steps.forEach { line ->
+                append("\n")
+                append(line)
+            }
+            val passText = SkillDiagnosisEngine.todayPassText(fullPlan)
+            if (passText.isNotEmpty()) {
+                append("\n")
+                append(passText)
+            }
             if (fullPlan.gameNote.isNotEmpty()) {
                 append("\n")
                 append(fullPlan.gameNote)
@@ -238,9 +253,9 @@ class DailyTrainingActivity : AppCompatActivity() {
             when (diagnosis.module) {
                 StudyModule.MATE -> startMatePractice()
                 StudyModule.ENDGAME ->
-                    startCategoryPractice(StudyModule.ENDGAME, PuzzleCategory.ENDGAME, 6)
-                StudyModule.MIDDLEGAME -> startRandomTacticPractice()
-                StudyModule.OPENING -> startOpeningQuiz()
+                    startCategoryPractice(StudyModule.ENDGAME, PuzzleCategory.ENDGAME, count)
+                StudyModule.MIDDLEGAME -> startRandomTacticPractice(count)
+                StudyModule.OPENING -> startOpeningQuiz(count)
                 StudyModule.PLAY -> startPlay()
             }
             return
@@ -391,9 +406,9 @@ class DailyTrainingActivity : AppCompatActivity() {
     private fun focusFor(module: StudyModule): CourseSkill? =
         plan?.focus?.takeIf { it.module == module }?.skill
 
-    /** 主攻题量：诊断预算（6/8/12），没有方案时退回配方题量。 */
+    /** 主攻题量：与今日配方/方案卡同一个数（方案 target），没有方案时退回配方题量。 */
     private fun focusCount(module: StudyModule, fallback: Int): Int =
-        if (focusFor(module) != null) plan?.budget ?: fallback else recipeItems(module, fallback)
+        if (focusFor(module) != null) plan?.target ?: fallback else recipeItems(module, fallback)
 
     /**
      * 主攻训练的选题：与方案一致 —— 先做到期错题（最多 3 道），再补新题到预算题量。
@@ -544,12 +559,13 @@ class DailyTrainingActivity : AppCompatActivity() {
 
         // 诊断主攻是战术知识点时，置顶一个"按方案练"入口。
         focusFor(StudyModule.MIDDLEGAME)?.let { skill ->
+            val count = plan?.target ?: Curriculum.TARGET_PER_SKILL
             addRow(
-                "主攻 · ${skill.name} · ${plan?.budget ?: Curriculum.TARGET_PER_SKILL} 题",
+                "主攻 · ${skill.name} · $count 题",
                 "按下一步方案优先进这个知识点",
             ) {
                 dialog.dismiss()
-                startTacticPractice(skill, plan?.budget)
+                startTacticPractice(skill, count)
             }
             divider()
         }
@@ -570,8 +586,8 @@ class DailyTrainingActivity : AppCompatActivity() {
     }
 
     /** 随机出题：六个知识点轮流抽，避免题量大的主题把随机结果全占了。 */
-    private fun startRandomTacticPractice() {
-        val count = recipeItems(StudyModule.MIDDLEGAME, Curriculum.TARGET_PER_SKILL)
+    private fun startRandomTacticPractice(countOverride: Int? = null) {
+        val count = countOverride ?: recipeItems(StudyModule.MIDDLEGAME, Curriculum.TARGET_PER_SKILL)
         val overrides = store.loadSkillOverrides()
         val all = PuzzleBank.load(this)
         val pools = TacticMotifs.ALL.mapNotNull { motif -> Curriculum.tacticSkill(motif.id) }
@@ -649,7 +665,7 @@ class DailyTrainingActivity : AppCompatActivity() {
     private fun startOpeningQuiz(countOverride: Int? = null) {
         val focusOpening = focusFor(StudyModule.OPENING) != null
         val count = countOverride
-            ?: (if (focusOpening) plan?.budget else null)
+            ?: (if (focusOpening) plan?.target else null)
             ?: recipeItems(StudyModule.OPENING, 5)
         val questions = OpeningQuestions.pickMany(count.coerceIn(1, 20))
         if (questions.isEmpty()) {
