@@ -24,7 +24,6 @@ import com.zfdang.chess.study.DailyRecipe
 import com.zfdang.chess.study.LevelModel
 import com.zfdang.chess.study.OpeningQuestions
 import com.zfdang.chess.study.ProgressTracker
-import com.zfdang.chess.study.Puzzle
 import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.PuzzleCategory
 import com.zfdang.chess.study.RecipeEngine
@@ -48,8 +47,16 @@ import java.time.LocalDate
  */
 class DailyTrainingActivity : AppCompatActivity() {
 
+    companion object {
+        /** 学习中心「按方案开练」：进页面后直接开始主攻模块，不用再手动找入口。 */
+        const val EXTRA_START_FOCUS = "start_focus"
+    }
+
     private lateinit var store: StudyStore
     private val quizRunner by lazy { OpeningQuizRunner(this, store) { render() } }
+
+    /** 从方案卡直达时只自动开练一次，练完返回不再重复弹训练。 */
+    private var autoStarted = false
 
     /** 当前诊断出的学习方案：各训练入口按它决定"先练哪个知识点、练几题"。 */
     private var plan: StudyPlan? = null
@@ -163,6 +170,31 @@ class DailyTrainingActivity : AppCompatActivity() {
         val winLine = if (winRate == null) "实战：暂无记录" else "实战胜率 ${(winRate * 100).toInt()}%（近 ${progress.recentGames.size} 盘）"
         findViewById<TextView>(R.id.daily_stats).text = winLine
         findViewById<TextView>(R.id.daily_ai).text = aiOpponentText()
+
+        // 从学习中心的方案卡进来：渲染完直接开练主攻模块，练的内容与方案一致。
+        maybeAutoStartFocus()
+    }
+
+    /** 「按方案开练」：只触发一次，按主攻模块直接进入对应的训练。 */
+    private fun maybeAutoStartFocus() {
+        if (autoStarted || !intent.getBooleanExtra(EXTRA_START_FOCUS, false)) return
+        val focus = plan?.focus ?: return
+        autoStarted = true
+        intent.removeExtra(EXTRA_START_FOCUS)
+        window.decorView.post { startFocusPractice(focus.module) }
+    }
+
+    private fun startFocusPractice(module: StudyModule) {
+        when (module) {
+            StudyModule.MATE -> startMatePractice()
+            StudyModule.ENDGAME -> startCategoryPractice(StudyModule.ENDGAME, PuzzleCategory.ENDGAME, 6)
+            StudyModule.MIDDLEGAME -> {
+                val skill = focusFor(StudyModule.MIDDLEGAME)
+                if (skill != null) startTacticPractice(skill, plan?.budget) else showTacticPicker()
+            }
+            StudyModule.OPENING -> startOpeningQuiz()
+            StudyModule.PLAY -> startPlay()
+        }
     }
 
     /** 实战对手：只按 AI 强度标注约等于几级，不让子、不让先。 */
@@ -307,6 +339,28 @@ class DailyTrainingActivity : AppCompatActivity() {
     private fun focusCount(module: StudyModule, fallback: Int): Int =
         if (focusFor(module) != null) plan?.budget ?: fallback else recipeItems(module, fallback)
 
+    /**
+     * 主攻训练的选题：与方案一致 —— 先做到期错题（最多 3 道），再补新题到预算题量。
+     * 同一个练习会话里完成，答错的题会按普通练习重新进复习队列。
+     */
+    private fun focusPuzzles(module: StudyModule, skill: CourseSkill, count: Int): List<Puzzle> {
+        val bank = PuzzleBank.load(this)
+        val today = LocalDate.now().toEpochDay()
+        val dueLimit = plan?.reviewCount ?: 3
+        val due = ProgressTracker.dueReviewItems(store.loadProgress(), today)
+            .filter { it.module == module }
+            .mapNotNull { item -> bank.firstOrNull { it.id == item.puzzleId } }
+            .distinctBy { it.id }
+            .take(dueLimit)
+        val needed = (count - due.size).coerceAtLeast(0)
+        val picks = if (needed > 0) {
+            PuzzleBank.pickForSkill(bank, skill, needed, store.loadSkillOverrides()).puzzles
+        } else {
+            emptyList()
+        }
+        return (due + picks.filter { p -> due.none { it.id == p.id } }).take(count)
+    }
+
     private fun startMatePractice() {
         if (!PuzzleBank.isAvailable(this)) {
             toast("题库尚未生成，请稍后再试。")
@@ -316,13 +370,10 @@ class DailyTrainingActivity : AppCompatActivity() {
         val focus = focusFor(StudyModule.MATE)
         val count = focusCount(StudyModule.MATE, 10)
         if (focus != null) {
-            val picks = PuzzleBank.pickForSkill(
-                PuzzleBank.load(this), focus, count, store.loadSkillOverrides(),
-            )
-            if (picks.puzzles.isNotEmpty()) {
-                if (picks.relaxed) toast(picks.note)
+            val puzzles = focusPuzzles(StudyModule.MATE, focus, count)
+            if (puzzles.isNotEmpty()) {
                 StudySession.start(
-                    picks.puzzles, StudySession.Mode.PRACTICE, StudyModule.MATE,
+                    puzzles, StudySession.Mode.PRACTICE, StudyModule.MATE,
                     skillId = focus.id,
                 )
                 startActivity(Intent(this, PuzzleActivity::class.java))
@@ -353,13 +404,10 @@ class DailyTrainingActivity : AppCompatActivity() {
         val focus = focusFor(module)
         val count = focusCount(module, fallbackCount)
         if (focus != null) {
-            val picks = PuzzleBank.pickForSkill(
-                PuzzleBank.load(this), focus, count, store.loadSkillOverrides(),
-            )
-            if (picks.puzzles.isNotEmpty()) {
-                if (picks.relaxed) toast(picks.note)
+            val focusList = focusPuzzles(module, focus, count)
+            if (focusList.isNotEmpty()) {
                 StudySession.start(
-                    picks.puzzles, StudySession.Mode.PRACTICE, module,
+                    focusList, StudySession.Mode.PRACTICE, module,
                     skillId = focus.id,
                 )
                 startActivity(Intent(this, PuzzleActivity::class.java))
@@ -498,19 +546,22 @@ class DailyTrainingActivity : AppCompatActivity() {
 
     private fun startTacticPractice(skill: CourseSkill, countOverride: Int? = null) {
         val count = countOverride ?: recipeItems(StudyModule.MIDDLEGAME, Curriculum.TARGET_PER_SKILL)
-        val picks = PuzzleBank.pickForSkill(
-            PuzzleBank.load(this),
-            skill,
-            count,
-            store.loadSkillOverrides(),
-        )
-        if (picks.puzzles.isEmpty()) {
+        val puzzles = if (focusFor(StudyModule.MIDDLEGAME)?.id == skill.id) {
+            focusPuzzles(StudyModule.MIDDLEGAME, skill, count)
+        } else {
+            PuzzleBank.pickForSkill(
+                PuzzleBank.load(this),
+                skill,
+                count,
+                store.loadSkillOverrides(),
+            ).puzzles
+        }
+        if (puzzles.isEmpty()) {
             toast("题库暂无「${skill.name}」的题目，先练杀法打底。")
             return
         }
-        if (picks.relaxed) toast(picks.note)
         StudySession.start(
-            picks.puzzles,
+            puzzles,
             StudySession.Mode.PRACTICE,
             StudyModule.MIDDLEGAME,
             skillId = skill.id,
