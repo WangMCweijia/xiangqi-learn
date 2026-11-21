@@ -124,7 +124,8 @@ class StudyHubActivity : AppCompatActivity() {
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
             .setTitle("等级已复核")
             .setMessage(
-                "${review.note}。\n\n" +
+                "等级：${LevelModel.title(review.previous)} → ${LevelModel.title(review.level)}\n" +
+                    "${review.note}。\n\n" +
                     "等级只是出题难度的标尺：练不动就先把难度降下来，把基本功练稳，之后再考上去。"
             )
             .setPositiveButton("好") { _, _ -> }
@@ -613,9 +614,12 @@ class StudyHubActivity : AppCompatActivity() {
                 }
                 val to = "${LevelModel.title(change.level)}（${change.level} 级）"
                 val date = LocalDate.ofEpochDay(change.day).toString()
+                // 旧版复核记录把称号写进了备注（且称号表后来改过），只保留数据部分，
+                // 称号统一用上面的「A → B」渲染，避免同一条记录前后矛盾。
+                val detail = change.note.split("，下调到").first()
                 content.addView(TextView(this).apply {
                     text = "$date　$from → $to\n来源：${change.source.ifEmpty { "未知" }}" +
-                        if (change.note.isEmpty()) "" else "（${change.note}）"
+                        if (detail.isEmpty()) "" else "（$detail）"
                     textSize = 14f
                     setTextColor(ContextCompat.getColor(context, R.color.ui_ink))
                     setPadding(0, dp(10), 0, 0)

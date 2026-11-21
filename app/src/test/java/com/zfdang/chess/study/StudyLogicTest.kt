@@ -11,7 +11,11 @@ class LevelModelTest {
     @Test
     fun `title maps level to rank name`() {
         assertEquals("入门", LevelModel.title(1))
-        assertEquals("业一", LevelModel.title(7))
+        assertEquals("业一", LevelModel.title(3))
+        // 业一到业五随等级递增：下调一档时称号数字必须变小，不能反过来像升段
+        assertEquals("业二", LevelModel.title(4))
+        assertEquals("业三", LevelModel.title(5))
+        assertEquals("业五", LevelModel.title(7))
         assertEquals("棋协大师", LevelModel.title(9))
         assertEquals("棋协大师", LevelModel.title(99)) // 越界钳制
     }
