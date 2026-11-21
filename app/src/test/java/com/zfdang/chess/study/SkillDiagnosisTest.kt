@@ -59,6 +59,70 @@ class SkillDiagnosisTest {
     }
 
     @Test
+    fun `plan advances to the next step after the focus is completed`() {
+        var state = masteredState(except = "tactics-3")
+        state = state.copy(
+            skills = state.skills - "mate-5" + ("tactics-3" to log(4, 10, listOf(1L))),
+        )
+        val plan = diagnose(state)
+        assertEquals("tactics-3", plan.focus?.skill?.id)
+
+        // 主攻还没做完：下一步仍是主攻。
+        val first = SkillDiagnosisEngine.nextAction(plan, state, 10L, emptyMap())
+        assertEquals(PlanAction.Kind.FOCUS, first?.kind)
+        assertEquals(plan.budget, first?.count)
+
+        // 主攻做完后：下一步是巩固，不会重复主攻。
+        val focusDone = mapOf(StudyModule.MIDDLEGAME to plan.target)
+        val second = SkillDiagnosisEngine.nextAction(plan, state, 10L, focusDone)
+        assertEquals(PlanAction.Kind.CONSOLIDATE, second?.kind)
+        assertEquals(SkillDiagnosisEngine.SECONDARY_COUNT, second?.count)
+        assertTrue(second?.skill?.id != "tactics-3")
+
+        // 巩固做完后：进入实战收尾。
+        val secondaryDone = state.copy(
+            dailyLog = listOf(
+                DailyStat(
+                    day = 10L,
+                    skills = plan.secondary.associate {
+                        it.skill.id to DayCount(SkillDiagnosisEngine.SECONDARY_COUNT, 3)
+                    },
+                ),
+            ),
+        )
+        val third = SkillDiagnosisEngine.nextAction(plan, secondaryDone, 10L, focusDone)
+        assertEquals(PlanAction.Kind.PLAY, third?.kind)
+        assertEquals(plan.playGames, third?.count)
+
+        // 实战也完成：今日没有下一步。
+        val allDone = secondaryDone.copy(
+            dailyLog = listOf(
+                DailyStat(
+                    day = 10L,
+                    games = plan.playGames,
+                    skills = secondaryDone.dailyLog.first().skills,
+                ),
+            ),
+        )
+        assertNull(SkillDiagnosisEngine.nextAction(plan, allDone, 10L, focusDone))
+    }
+
+    @Test
+    fun `step marks follow the same completion rules`() {
+        var state = masteredState(except = "tactics-3")
+        state = state.copy(
+            skills = state.skills - "mate-5" + ("tactics-3" to log(4, 10, listOf(1L))),
+        )
+        val plan = diagnose(state)
+        val marks = SkillDiagnosisEngine.stepDone(
+            plan, state, 10L, mapOf(StudyModule.MIDDLEGAME to plan.target),
+        )
+        assertTrue(marks[0])
+        assertEquals(1 + plan.secondary.size + 1, marks.size)
+        assertFalse(marks[1])
+    }
+
+    @Test
     fun `content in progress never becomes focus`() {
         // 理论上没有题库 / 没有开局内容，但本级没有 theory 技能，这里只验证排序里不出现内容建设中的技能。
         val plan = diagnose(masteredState())

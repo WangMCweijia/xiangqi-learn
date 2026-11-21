@@ -23,12 +23,15 @@ import com.zfdang.chess.study.DailyEvaluator
 import com.zfdang.chess.study.DailyRecipe
 import com.zfdang.chess.study.LevelModel
 import com.zfdang.chess.study.OpeningQuestions
+import com.zfdang.chess.study.PlanAction
 import com.zfdang.chess.study.ProgressTracker
 import com.zfdang.chess.study.Puzzle
 import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.PuzzleCategory
 import com.zfdang.chess.study.RecipeEngine
+import com.zfdang.chess.study.SkillDiagnosis
 import com.zfdang.chess.study.SkillDiagnosisEngine
+import com.zfdang.chess.study.SkillDomain
 import com.zfdang.chess.study.SkillTags
 import com.zfdang.chess.study.StrengthProfile
 import com.zfdang.chess.study.StudyModule
@@ -176,26 +179,70 @@ class DailyTrainingActivity : AppCompatActivity() {
         maybeAutoStartFocus()
     }
 
-    /** 「按方案开练」：只触发一次，按主攻模块直接进入对应的训练。 */
+    /** 「按方案开练」：只触发一次，从方案里下一个没完成的步骤开始。 */
     private fun maybeAutoStartFocus() {
         if (autoStarted || !intent.getBooleanExtra(EXTRA_START_FOCUS, false)) return
-        val focus = plan?.focus ?: return
         autoStarted = true
         intent.removeExtra(EXTRA_START_FOCUS)
-        window.decorView.post { startFocusPractice(focus.module) }
+        val current = plan ?: return
+        val today = LocalDate.now().toEpochDay()
+        val action = SkillDiagnosisEngine.nextAction(
+            current,
+            store.loadProgress(),
+            today,
+            store.loadRecipeDone(today),
+        )
+        window.decorView.post {
+            when {
+                action != null -> startPlanAction(action)
+                current.focus == null -> toast("本级技能已达标，可参加晋级测试。")
+                else -> toast("今日方案已完成，可以自由加练。")
+            }
+        }
     }
 
-    private fun startFocusPractice(module: StudyModule) {
-        when (module) {
-            StudyModule.MATE -> startMatePractice()
-            StudyModule.ENDGAME -> startCategoryPractice(StudyModule.ENDGAME, PuzzleCategory.ENDGAME, 6)
-            StudyModule.MIDDLEGAME -> {
-                val skill = focusFor(StudyModule.MIDDLEGAME)
-                if (skill != null) startTacticPractice(skill, plan?.budget) else showTacticPicker()
-            }
-            StudyModule.OPENING -> startOpeningQuiz()
-            StudyModule.PLAY -> startPlay()
+    /** 执行方案的下一步：主攻 / 巩固按技能练，收尾进实战。 */
+    private fun startPlanAction(action: PlanAction) {
+        val diagnosis = action.diagnosis
+        if (diagnosis == null) {
+            startPlay(action.count)
+            return
         }
+        if (diagnosis.skill.domain == SkillDomain.OPENING) {
+            startOpeningQuiz(action.count)
+            return
+        }
+        startSkillPractice(diagnosis, action.count)
+    }
+
+    /** 按知识点练一组：主攻沿用"先到期错题再补新题"，巩固直接按技能抽题。 */
+    private fun startSkillPractice(diagnosis: SkillDiagnosis, count: Int) {
+        if (!PuzzleBank.isAvailable(this)) {
+            toast("题库尚未生成，请稍后再试。")
+            return
+        }
+        val skill = diagnosis.skill
+        val puzzles = if (plan?.focus?.skill?.id == skill.id) {
+            focusPuzzles(diagnosis.module, skill, count)
+        } else {
+            PuzzleBank.pickForSkill(
+                PuzzleBank.load(this),
+                skill,
+                count,
+                store.loadSkillOverrides(),
+            ).puzzles
+        }
+        if (puzzles.isEmpty()) {
+            toast("题库暂无「${skill.name}」的题目，先练杀法打底。")
+            return
+        }
+        StudySession.start(
+            puzzles,
+            StudySession.Mode.PRACTICE,
+            diagnosis.module,
+            skillId = skill.id,
+        )
+        startActivity(Intent(this, PuzzleActivity::class.java))
     }
 
     /** 实战对手：只按 AI 强度标注约等于几级，不让子、不让先。 */
@@ -571,8 +618,8 @@ class DailyTrainingActivity : AppCompatActivity() {
     }
 
     /** 实战默认带任务：完成几盘、留意主攻知识点；不领任务也可以直接下。 */
-    private fun startPlay() {
-        val target = recipeItems(StudyModule.PLAY, 1)
+    private fun startPlay(taskCount: Int? = null) {
+        val target = taskCount ?: recipeItems(StudyModule.PLAY, 1)
         val focusName = plan?.focus?.skill?.name ?: StrengthProfile.weakest(store.loadProgress())
             ?.let { RecipeEngine.label(it) }
         val task = "本次任务：完成 $target 盘" +
@@ -591,9 +638,11 @@ class DailyTrainingActivity : AppCompatActivity() {
         startActivity(Intent(this, GameActivity::class.java))
     }
 
-    private fun startOpeningQuiz() {
+    private fun startOpeningQuiz(countOverride: Int? = null) {
         val focusOpening = focusFor(StudyModule.OPENING) != null
-        val count = (if (focusOpening) plan?.budget else null) ?: recipeItems(StudyModule.OPENING, 5)
+        val count = countOverride
+            ?: (if (focusOpening) plan?.budget else null)
+            ?: recipeItems(StudyModule.OPENING, 5)
         val questions = OpeningQuestions.pickMany(count.coerceIn(1, 20))
         if (questions.isEmpty()) {
             toast("开局题库为空。")
