@@ -24,6 +24,7 @@ import com.zfdang.chess.study.DailyRecipe
 import com.zfdang.chess.study.LevelModel
 import com.zfdang.chess.study.OpeningQuestions
 import com.zfdang.chess.study.ProgressTracker
+import com.zfdang.chess.study.Puzzle
 import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.PuzzleCategory
 import com.zfdang.chess.study.RecipeEngine
