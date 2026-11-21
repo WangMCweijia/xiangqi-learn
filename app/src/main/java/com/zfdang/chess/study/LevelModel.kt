@@ -8,9 +8,15 @@ package com.zfdang.chess.study
  */
 object LevelModel {
 
-    /** 内部等级描述，index = level-1。 */
+    /**
+     * 内部等级描述，index = level-1。
+     *
+     * 从业一到业五，数字越大棋力越高（和主流象棋 App 的习惯一致）：
+     * 下调等级时称号数字跟着变小，用户一眼就能看出是被降档了。
+     * 旧版把业一放在最高、业四放在最低，结果「业三 → 业四」看起来像升段。
+     */
     private val LEVEL_TITLES = listOf(
-        "入门", "初级", "初中级", "业四", "业三", "业二", "业一", "候补棋协大师", "棋协大师",
+        "入门", "初级", "业一", "业二", "业三", "业四", "业五", "候补棋协大师", "棋协大师",
     )
 
     const val MIN_LEVEL = 1
@@ -84,9 +90,10 @@ data class LevelReview(
 ) {
     val accuracy: Double get() = if (answered > 0) correct.toDouble() / answered else 0.0
 
+    /** 只记数据，不写称号：称号会随等级表调整，历史里由「A → B」统一渲染。 */
     val note: String
         get() = "近 $days 天练了 $answered 题，正确率 ${(accuracy * 100).toInt()}%，" +
-            "下调到 ${LevelModel.title(level)}（$level 级）"
+            "低于 ${(LevelReviewEngine.LOW_ACCURACY * 100).toInt()}% 的通过线，自动下调一档"
 }
 
 /**
