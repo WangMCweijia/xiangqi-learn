@@ -78,8 +78,8 @@ public class ChessView extends SurfaceView implements SurfaceHolder.Callback {
     /**
      * 纵向拉伸系数（棋盘高 / 棋盘宽）。
      *
-     * 默认保持原图 1340/1240（约 1.08）；对弈沉浸模式设为 1.45，
-     * 满宽时纵向拉长格子，棋子本身仍按宽度等比绘制，保持正圆。
+     * 默认保持原图 1340/1240（约 1.08），方格接近正方；高度不够时由外层等比收敛，
+     * 不再为了"满屏"把棋盘纵向拉长。
      */
     public float verticalAspect = (float) BOARD_HEIGHT / BOARD_WIDTH;
 
