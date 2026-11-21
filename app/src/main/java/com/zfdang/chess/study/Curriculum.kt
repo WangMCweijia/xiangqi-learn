@@ -38,6 +38,11 @@ data class BankTag(
     val motif: String? = null,
     /** 题目题材（Puzzle.theme），null = 不按题材筛。名局片段用这个筛。 */
     val theme: String? = null,
+    /**
+     * 攻方（红方）必须具备的子力字母，如 "马炮收宫" = N + C。
+     * 只看 FEN 里的大写字母，避免把黑方的马炮算进来；空集合 = 不按子力筛。
+     */
+    val pieces: Set<Char> = emptySet(),
 ) {
     fun matches(puzzle: Puzzle): Boolean = SkillTags.byRule(this, puzzle)
 }
@@ -108,10 +113,12 @@ object SkillTags {
 
     fun byRule(tag: BankTag?, puzzle: Puzzle): Boolean {
         if (tag == null) return false
+        val red = puzzle.fen.substringBefore(' ')
         return puzzle.steps in tag.minSteps..tag.maxSteps &&
             (tag.category == null || PuzzleBank.filterCategory(listOf(puzzle), tag.category).isNotEmpty()) &&
             (tag.motif == null || tag.motif in puzzle.motifs) &&
-            (tag.theme == null || puzzle.theme == tag.theme)
+            (tag.theme == null || puzzle.theme == tag.theme) &&
+            (tag.pieces.isEmpty() || tag.pieces.all { it in red })
     }
 }
 
@@ -166,8 +173,10 @@ object Curriculum {
         category: PuzzleCategory? = null,
         motif: String? = null,
         theme: String? = null,
+        pieces: Set<Char> = emptySet(),
     ): CourseSkill {
-        val tag = if (minSteps == null && maxSteps == null && category == null && motif == null && theme == null) {
+        val tagged = listOf(minSteps, maxSteps, category, motif, theme).any { it != null } || pieces.isNotEmpty()
+        val tag = if (!tagged) {
             null
         } else {
             BankTag(
@@ -176,6 +185,7 @@ object Curriculum {
                 category = category,
                 motif = motif,
                 theme = theme,
+                pieces = pieces,
             )
         }
         return CourseSkill("$id", name, domain, goal, tag)
@@ -214,7 +224,7 @@ object Curriculum {
             listOf(
                 theory("theory-value", "子力价值与交换", "知道车马炮兵的轻重，交换前先算清得失。"),
                 skill("mate-2", SkillDomain.MATE, "二步杀", "连算两步：自己的杀着，对方的应手。", 2, 2),
-                skill("endgame-2", SkillDomain.ENDGAME, "车兵收宫", "少子力局面下用车兵把王逼到角落。", 3, 4, PuzzleCategory.ENDGAME),
+                skill("endgame-2", SkillDomain.ENDGAME, "车兵收宫", "少子力局面下用车兵把王逼到角落。", 3, 4, PuzzleCategory.ENDGAME, pieces = setOf('R', 'P')),
                 opening("opening-taboo", "开局禁忌", "贪小兵、重复走子、出子迟缓，三样都吃亏。"),
             ),
         ),
@@ -223,7 +233,7 @@ object Curriculum {
             listOf(
                 theory("theory-initiative", "先手与主动权", "先手不是走得快，是逼对方应。"),
                 skill("mate-3", SkillDomain.MATE, "二步杀巩固", "稳定在两步内找到正解，减少漏算。", 2, 3),
-                skill("endgame-3", SkillDomain.ENDGAME, "车炮收宫", "车炮配合封锁、逼王入角。", 4, 5, PuzzleCategory.ENDGAME),
+                skill("endgame-3", SkillDomain.ENDGAME, "车炮收宫", "车炮配合封锁、逼王入角。", 4, 5, PuzzleCategory.ENDGAME, pieces = setOf('R', 'C')),
                 skill("tactics-1", SkillDomain.TACTICS, "牵制", "首着先牵住防守子：它动一步就露王，只能看着杀势落下来。", 2, 4, motif = TacticMotifs.PIN),
                 opening("opening-first", "主流第一手", "中炮、飞相、仙人指路各自的想法。"),
             ),
@@ -232,7 +242,7 @@ object Curriculum {
             4, CurriculumStage.BEGINNER, "三步杀成型，中局学闪击与引离。",
             listOf(
                 skill("mate-4", SkillDomain.MATE, "三步杀", "完整算清三步连杀，注意对方的顽强应手。", 3, 3),
-                skill("endgame-4", SkillDomain.ENDGAME, "马炮收宫", "马炮配合比车更讲究次序。", 5, 6, PuzzleCategory.ENDGAME),
+                skill("endgame-4", SkillDomain.ENDGAME, "马炮收宫", "马炮配合比车更讲究次序。", 5, 6, PuzzleCategory.ENDGAME, pieces = setOf('N', 'C')),
                 skill("tactics-2", SkillDomain.TACTICS, "闪击", "把挡住线的子一让，车炮的杀线立刻亮出来。", 3, 4, motif = TacticMotifs.DISCOVERY),
                 opening("opening-screen", "中炮对屏风马", "认识最主流布局的基本阵型。"),
             ),
@@ -241,7 +251,7 @@ object Curriculum {
             5, CurriculumStage.ELEMENTARY, "四步杀入门，布局开始有定式。",
             listOf(
                 skill("mate-5", SkillDomain.MATE, "三步杀巩固 + 四步杀入门", "三步步熟，四步题先求看清主线。", 3, 4),
-                skill("endgame-5", SkillDomain.ENDGAME, "车兵收宫", "少子力下用车兵把王逼到角落。", 5, 6, PuzzleCategory.ENDGAME),
+                skill("endgame-5", SkillDomain.ENDGAME, "车兵收宫", "少子力下用车兵把王逼到角落。", 5, 6, PuzzleCategory.ENDGAME, pieces = setOf('R', 'P')),
                 skill("tactics-3", SkillDomain.TACTICS, "兑子", "先兑掉最碍事的防守子，再按原计划入局。", 4, 5, motif = TacticMotifs.EXCHANGE),
                 opening("opening-system", "常见布局定式", "中炮、仙人指路各记一套完整阵型。"),
                 replay("replay-1", "名局片段·短杀", "看真实对局里的入局手段，一题一问。", 1, 2),
@@ -251,7 +261,7 @@ object Curriculum {
             6, CurriculumStage.ELEMENTARY, "四步杀稳定，中局练攻王。",
             listOf(
                 skill("mate-6", SkillDomain.MATE, "四步杀", "四步连杀稳定解出，计算链条不断。", 4, 4),
-                skill("endgame-6", SkillDomain.ENDGAME, "马炮残局收束", "子力更少，靠位置和次序取胜。", 6, 8, PuzzleCategory.ENDGAME),
+                skill("endgame-6", SkillDomain.ENDGAME, "马炮残局收束", "子力更少，靠位置和次序取胜。", 6, 8, PuzzleCategory.ENDGAME, pieces = setOf('N', 'C')),
                 skill("tactics-4", SkillDomain.TACTICS, "先弃后取", "敢送一个大子把防守引开，再用连杀收回来。", 4, 7, motif = TacticMotifs.SACRIFICE),
                 opening("opening-plan", "布局选择与计划", "不只记着法，还要知道布局后的计划。"),
                 replay("replay-2", "名局片段·两三步", "从实战终局往前两三步，找到收杀的那一手。", 2, 3),
@@ -261,7 +271,7 @@ object Curriculum {
             7, CurriculumStage.INTERMEDIATE, "五步杀入门，重心转向中局与打谱。",
             listOf(
                 skill("mate-7", SkillDomain.MATE, "四步杀巩固 + 五步杀入门", "四步保持准确，五步题练深度计算。", 4, 5),
-                skill("endgame-7", SkillDomain.ENDGAME, "车马冷着收束", "车马配合的隐蔽杀法。", 7, 9, PuzzleCategory.ENDGAME),
+                skill("endgame-7", SkillDomain.ENDGAME, "车马冷着收束", "车马配合的隐蔽杀法。", 7, 9, PuzzleCategory.ENDGAME, pieces = setOf('R', 'N')),
                 skill("tactics-5", SkillDomain.TACTICS, "顿挫", "该快的时候先等一手，逼对方自己把路堵死。", 5, 7, motif = TacticMotifs.TEMPO),
                 opening("opening-deepen", "布局体系深化", "把一套布局的变化记到能自主应对。"),
                 replay("replay-3", "名局片段·三步杀", "真实对局的三步收杀，一题一问。", 3, 3),

@@ -8,8 +8,8 @@ import org.junit.Test
 /** 九级课程表：结构完整性 + 题库盘点的筛选规则。 */
 class CurriculumTest {
 
-    // 7 子（少子力）：车炮兵 vs 士象将
-    private val fewPieces = "3ak4/4a4/4b4/9/9/9/9/4C4/4R4/4K4 w - - 0 1"
+    // 8 子（少子力）：车炮兵 vs 士象将
+    private val fewPieces = "3ak4/4a4/4b4/9/9/9/9/P3C4/4R4/4K4 w - - 0 1"
 
     // 26 子（多子力）：双车马炮全
     private val manyPieces = "r1ba1a3/4kn3/2n1b4/p1p1p3p/6p2/9/P1P1P1P1P/1C2B4/N2AB4/2R1K2R1 w - - 0 1"
@@ -130,6 +130,25 @@ class CurriculumTest {
         val fragment = puzzle("g1", manyPieces, 3).copy(theme = PuzzleBank.GAME_FRAGMENT_THEME)
         assertTrue(BankTag(3, 3, theme = PuzzleBank.GAME_FRAGMENT_THEME).matches(fragment))
         assertTrue(!BankTag(3, 3, theme = PuzzleBank.GAME_FRAGMENT_THEME).matches(puzzle("g2", manyPieces, 3)))
+    }
+
+    @Test
+    fun `material tag only matches the attacking side`() {
+        val horseCannon = "3k5/9/9/9/9/9/9/4N4/9/2C1K4 w - - 0 1"
+        val horseOnly = "3k5/9/9/9/9/9/9/4N4/9/4K4 w - - 0 1"
+        val blackHorseCannon = "3k5/9/9/9/9/9/9/4n4/9/2c1K4 w - - 0 1"
+        val tag = BankTag(1, 9, pieces = setOf('N', 'C'))
+        assertTrue(tag.matches(puzzle("a", horseCannon, 5)))
+        assertTrue(!tag.matches(puzzle("b", horseOnly, 5)))
+        // 黑方有马炮不算：课程说的是"我方用马炮收宫"。
+        assertTrue(!tag.matches(puzzle("c", blackHorseCannon, 5)))
+    }
+
+    @Test
+    fun `endgame skills filter by their own material`() {
+        val maPao = Curriculum.of(4).skills.first { it.id == "endgame-4" }.bank!!
+        assertTrue(maPao.matches(puzzle("a", "3k5/9/9/9/9/9/9/4N4/9/2C1K4 w - - 0 1", 5)))
+        assertTrue(!maPao.matches(puzzle("b", "3k5/9/9/9/9/9/9/4R4/9/2C1K4 w - - 0 1", 5)))
     }
 
     @Test

@@ -21,6 +21,7 @@ import com.zfdang.chess.controllers.ControllerListener
 import com.zfdang.chess.gamelogic.GameStatus
 import com.zfdang.chess.gamelogic.Piece
 import com.zfdang.chess.gamelogic.Position
+import com.zfdang.chess.study.Curriculum
 import com.zfdang.chess.study.Puzzle
 import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.PuzzleJudge
@@ -169,7 +170,11 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         val idx = StudySession.index + 1
         val theme = if (p.theme.isNotBlank()) " · ${p.theme}" else ""
         val moduleLabel = RecipeEngine.label(StudySession.module)
-        titleView.text = "$moduleLabel · 第 $idx/$total 题 · ${p.steps} 步杀$theme"
+        // 按技能练时标题直接用技能名，避免"练的是马炮收宫、标题却写实用残局"。
+        val skillName = StudySession.skillId?.let { id ->
+            Curriculum.of(StudyStore(this).loadLevel()).skills.firstOrNull { it.id == id }?.name
+        }
+        titleView.text = "${skillName ?: moduleLabel} · 第 $idx/$total 题 · ${p.steps} 步杀$theme"
         statusView.text = if (p.theme == PuzzleBank.GAME_FRAGMENT_THEME && p.source.isNotBlank()) {
             "红先，找出实战中的入局着法（${p.source}）"
         } else {
