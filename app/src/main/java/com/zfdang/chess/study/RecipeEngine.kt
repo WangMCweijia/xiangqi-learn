@@ -170,10 +170,8 @@ object RecipeEngine {
         return DailyRecipe(
             tasks = tasks,
             level = level,
-            summary = (if (trendPrefix.isEmpty()) "" else "$trendPrefix\n") +
-                "共约 ${total} 分钟：" + tasks.joinToString("；") {
-                    "${label(it.module)} ${it.minutes}min" + if (it.items > 0) "/${it.items}${unit(it.module)}" else ""
-                },
+            // 只保留评估结论和总时长；各模块题量统一由每日训练页的任务列表展示，不在摘要里重复。
+            summary = trendPrefix.ifEmpty { "每日评估：按计划训练。" } + "今日约 $total 分钟。",
             trend = trend,
             focusSkillId = focusSkillId,
             focusLabel = focusLabel,

@@ -94,6 +94,7 @@ class DailyTrainingActivity : AppCompatActivity() {
             levelText.text = "尚未定级"
             findViewById<TextView>(R.id.daily_recipe).text =
                 "请先在学习中心完成能力测评或自报等级，再开始每日训练。"
+            findViewById<TextView>(R.id.daily_evaluation).visibility = View.GONE
             listOf(R.id.daily_mate, R.id.daily_endgame, R.id.daily_midgame, R.id.daily_opening, R.id.daily_play)
                 .forEach { findViewById<Button>(it).isEnabled = false }
             return
@@ -159,28 +160,10 @@ class DailyTrainingActivity : AppCompatActivity() {
         )
         plan = fullPlan
 
-        // 诊断区：这里展开完整方案（主攻知识点 + 步骤 + 今日通过线 + 实战双轨结论）。
-        // 学习中心的方案卡只保留结论与证据，详细步骤统一放这一页。
-        findViewById<TextView>(R.id.daily_evaluation).text = buildString {
-            append("下一步方案\n")
-            append(fullPlan.headline)
-            append("\n")
-            append(fullPlan.focusLine)
-            fullPlan.steps.forEach { line ->
-                append("\n")
-                append(line)
-            }
-            val passText = SkillDiagnosisEngine.todayPassText(fullPlan)
-            if (passText.isNotEmpty()) {
-                append("\n")
-                append(passText)
-            }
-            if (fullPlan.gameNote.isNotEmpty()) {
-                append("\n")
-                append(fullPlan.gameNote)
-            }
-        }
-        findViewById<TextView>(R.id.daily_recipe).text = recipeText(todayRecipe, today)
+        // 今日评估与下一步方案合并成一张卡：任务列表说"做什么、做到哪"，方案流程说"按什么顺序"，
+        // 通过结果只报正确率，不再另报一套题量。
+        findViewById<TextView>(R.id.daily_evaluation).visibility = View.GONE
+        findViewById<TextView>(R.id.daily_recipe).text = todayText(todayRecipe, fullPlan, today)
         orderModuleCards(todayRecipe)
         applyModuleLocks(level, todayRecipe)
 
@@ -358,17 +341,39 @@ class DailyTrainingActivity : AppCompatActivity() {
         ordered.forEach { plan.addView(it, index++) }
     }
 
-    /** 配方文本：一句话摘要 + 各模块完成度（完成数由训练结束结算回写）。 */
-    private fun recipeText(recipe: DailyRecipe, today: Long): String {
+    /**
+     * 今日训练卡：评估结论 + 各模块进度 + 方案流程 + 通过结果 + 诊断依据。
+     * 这是全页唯一一处"今天做什么"的说明，模块卡片只负责进入训练。
+     */
+    private fun todayText(recipe: DailyRecipe, plan: StudyPlan, today: Long): String {
         val done = store.loadRecipeDone(today)
-        val lines = recipe.tasks.filter { it.items > 0 && it.tier > 0 }.map { task ->
+        val rows = recipe.tasks.filter { it.items > 0 && it.tier > 0 }.map { task ->
             val finished = (done[task.module] ?: 0).coerceAtMost(task.items)
             val unit = if (task.module == StudyModule.PLAY) "盘" else "题"
             val mark = if (finished >= task.items) "✓" else "·"
+            // 主攻技能名由下面的方案行统一说，这里只留其它原因（难度/题量调整）。
+            val note = if (task.reason.startsWith("主攻")) task.reason.substringAfter("；", "") else task.reason
             "$mark ${RecipeEngine.label(task.module)} $finished/${task.items}$unit" +
-                if (task.reason.isEmpty()) "" else "（${task.reason}）"
+                if (note.isEmpty()) "" else "（$note）"
         }
-        return recipe.summary + if (lines.isEmpty()) "" else "\n" + lines.joinToString("\n")
+        val passText = SkillDiagnosisEngine.todayPassText(plan)
+        return buildString {
+            append(recipe.summary)
+            if (rows.isNotEmpty()) {
+                append("\n")
+                append(rows.joinToString("\n"))
+            }
+            append("\n方案：")
+            append(plan.flow)
+            if (passText.isNotEmpty()) {
+                append("\n")
+                append(passText)
+            }
+            if (plan.gameNote.isNotEmpty()) {
+                append("\n")
+                append(plan.gameNote)
+            }
+        }
     }
 
     /** 当日配方里该模块的题量；没有可用配方时退回默认值。 */

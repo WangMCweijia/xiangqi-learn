@@ -59,6 +59,8 @@ data class StudyPlan(
     val todayPassed: Boolean?,
     val headline: String,
     val focusLine: String,
+    /** 今日执行顺序（主攻 → 巩固 → 实战），方案卡与每日训练共用同一句。 */
+    val flow: String,
     val steps: List<String>,
     val dualTrack: String,
     val gameNote: String,
@@ -252,7 +254,7 @@ object SkillDiagnosisEngine {
                     focus.days
                 }/${SkillMastery.MIN_DAYS}，再练一组就能达标。"
             focus.state == SkillState.NOT_STARTED && done > 0 ->
-                "主攻「${focus.name}」：今天已按模块练了 $done 题，这个技能还没有样本，继续把这一组练完。"
+                "主攻「${focus.name}」：这个技能还没有样本，今天先把这一组练完。"
             focus.state == SkillState.NOT_STARTED ->
                 "本级先学「${focus.name}」：这项还没有记录，今天开个头。"
             else ->
@@ -280,6 +282,22 @@ object SkillDiagnosisEngine {
             }
         }
 
+        // 一句话说清今天的顺序和题量，供每日训练页直接展示，避免和配方各说一套。
+        val flow = if (focus == null) {
+            "本级技能已达标：参加晋级测试，或预习下一级技能。"
+        } else {
+            buildString {
+                append("主攻「${focus.name}」")
+                val parts = buildList {
+                    if (review > 0) add("到期错题 $review 道")
+                    if (newCount > 0) add("新题 $newCount 道")
+                }
+                if (parts.isNotEmpty()) append("：${parts.joinToString(" + ")}，共 $target 道")
+                secondary.forEach { append(" → 巩固「${it.name}」3 题") }
+                append(" → 实战 $playGames 盘")
+            }
+        }
+
         return StudyPlan(
             diagnoses = diagnoses,
             focus = focus,
@@ -297,6 +315,7 @@ object SkillDiagnosisEngine {
             todayPassed = passed,
             headline = headline,
             focusLine = focusLine,
+            flow = flow,
             steps = steps,
             dualTrack = dual,
             gameNote = gameNote,
@@ -451,22 +470,14 @@ object SkillDiagnosisEngine {
         return if (available > 0) minOf(plan.target, available) else plan.target
     }
 
-    /** 今日是否通过（给结算与卡片用）。 */
+    /** 今日是否通过（给结算与卡片用）。只报结果，题量交给任务列表，避免两处各报一个数。 */
     fun todayPassText(plan: StudyPlan): String {
         if (plan.focus == null) return ""
+        val line = "通过线 ≥${(StudyPlan.PASS_RATE * 100).toInt()}%"
+        if (plan.todayPassed == null) return "今日还没开始（$line）"
         val acc = plan.todayAccuracy?.let { "${(it * 100).toInt()}%" } ?: "—"
-        val passed = when (plan.todayPassed) {
-            true -> "已通过"
-            false -> "未通过"
-            null -> "未开始"
-        }
-        // 超额完成时不写 14/8，改成"已练多少、目标多少"，避免看起来像进度算错。
-        val count = if (plan.todayDone > plan.target) {
-            "今日已练 ${plan.todayDone} 题（目标 ${plan.target}，题量已达标）"
-        } else {
-            "今日主攻 ${plan.todayDone}/${plan.target} 题"
-        }
-        return "$count，正确率 $acc · $passed"
+        val passed = if (plan.todayPassed == true) "已通过" else "未通过"
+        return "今日正确率 $acc · $passed（$line）"
     }
 
     /** 供 UI 显示日期（最近练习日）。 */
