@@ -29,13 +29,14 @@ class SkillDiagnosisTest {
         state: ProgressState,
         today: Long = 10L,
         done: Map<StudyModule, Int> = emptyMap(),
+        planned: Int = 8,
     ) = SkillDiagnosisEngine.diagnose(
         state = state,
         level = lv,
         today = today,
         all = emptyList(),
         openingCount = 20,
-        plannedItems = mapOf(StudyModule.MIDDLEGAME to 8),
+        plannedItems = mapOf(StudyModule.MIDDLEGAME to planned),
         doneItems = done,
         budgetMinutes = 30,
         dueReviewCount = 4,
@@ -179,6 +180,65 @@ class SkillDiagnosisTest {
         assertEquals(6, SkillDiagnosisEngine.budgetFor(15))
         assertEquals(8, SkillDiagnosisEngine.budgetFor(30))
         assertEquals(12, SkillDiagnosisEngine.budgetFor(45))
+    }
+
+    @Test
+    fun `target follows today recipe items instead of the raw budget`() {
+        var state = masteredState(except = "tactics-3")
+        state = state.copy(
+            skills = state.skills + ("tactics-3" to log(correct = 4, total = 10, days = listOf(1L))),
+        )
+        // 30 分钟预算原本是 8 题，但今日配方这个模块只排了 6 题：方案必须按 6 题走。
+        val plan = diagnose(state, planned = 6)
+        assertEquals(6, plan.target)
+        assertEquals(8, plan.budget)
+        assertEquals(3, plan.reviewCount)
+        assertEquals(3, plan.newCount)
+        assertTrue(plan.steps.first().contains("共 6 道"))
+        // 实际开练也必须只练 6 题，不能按预算 8 题。
+        val action = SkillDiagnosisEngine.nextAction(plan, state, 10L, emptyMap())
+        assertEquals(6, action!!.count)
+    }
+
+    @Test
+    fun `over completion is described as target reached instead of an overflow fraction`() {
+        var state = masteredState(except = "tactics-3")
+        state = state.copy(
+            skills = state.skills + ("tactics-3" to log(correct = 4, total = 10, days = listOf(1L))),
+            dailyLog = listOf(
+                DailyStat(
+                    day = 10L,
+                    answered = 14,
+                    correct = 6,
+                    modules = mapOf(StudyModule.MIDDLEGAME.name to DayCount(14, 6)),
+                ),
+            ),
+        )
+        val plan = diagnose(state, done = mapOf(StudyModule.MIDDLEGAME to 14))
+        val text = SkillDiagnosisEngine.todayPassText(plan)
+        assertTrue(text.contains("今日已练 14 题（目标 8，题量已达标）"))
+        assertTrue(text.contains("未通过"))
+        assertFalse(text.contains("14/8"))
+    }
+
+    @Test
+    fun `focus step completes from skill progress even when module counter lags`() {
+        var state = masteredState(except = "tactics-3")
+        state = state.copy(
+            skills = state.skills + ("tactics-3" to log(correct = 4, total = 10, days = listOf(1L))),
+        )
+        val plan = diagnose(state)
+        // 按技能练满了，但模块计数没记上：不能还卡在第一步。
+        val practiced = state.copy(
+            dailyLog = listOf(
+                DailyStat(
+                    day = 10L,
+                    skills = mapOf("tactics-3" to DayCount(plan.target, plan.target)),
+                ),
+            ),
+        )
+        val marks = SkillDiagnosisEngine.stepDone(plan, practiced, 10L, emptyMap())
+        assertTrue(marks[0])
     }
 
     @Test
