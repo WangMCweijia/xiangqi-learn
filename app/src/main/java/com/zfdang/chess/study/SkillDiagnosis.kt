@@ -208,8 +208,15 @@ object SkillDiagnosisEngine {
             .filter { it.state != SkillState.CONTENT_WIP }
             .sortedWith(comparator())
 
-        val focus = ranked.firstOrNull { it.state != SkillState.MASTERED }
-        val secondary = ranked.filter { it !== focus && it.state != SkillState.MASTERED }
+        // 只把"题库里真的有对应题目"的技能放进今日队列：
+        // 否则会出现提示「巩固马炮收宫」、点进去却是别的残局题。
+        val hasBank = all.isNotEmpty()
+        val focus = ranked.firstOrNull {
+            it.state != SkillState.MASTERED && (!hasBank || it.available > 0)
+        }
+        val secondary = ranked.filter {
+            it !== focus && it.state != SkillState.MASTERED && (!hasBank || it.available > 0)
+        }
             .filter { it.state == SkillState.BOTTLENECK || it.state == SkillState.CONSOLIDATE || it.state == SkillState.NOT_STARTED }
             .take(2)
 
