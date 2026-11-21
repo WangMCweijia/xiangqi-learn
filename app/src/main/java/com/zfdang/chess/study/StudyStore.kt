@@ -149,6 +149,8 @@ class StudyStore(context: Context) {
     /** 读取整份结构化配方（含各模块题量），日期不匹配或解析失败返回 null。 */
     fun loadRecipe(epochDay: Long): DailyRecipe? {
         if (loadRecipeDay() != epochDay) return null
+        // 旧版本生成的配方题量与当前算法不一致，升级后直接作废，避免页面数字对不上。
+        if (prefs.getInt(KEY_RECIPE_VERSION, 0) != RECIPE_VERSION) return null
         val json = prefs.getString(KEY_RECIPE_JSON, null) ?: return null
         return try {
             RecipeJson.fromJson(JSONObject(json))
@@ -162,6 +164,7 @@ class StudyStore(context: Context) {
             .putLong(KEY_RECIPE_DAY, epochDay)
             .putString(KEY_RECIPE_JSON, RecipeJson.toJson(recipe).toString())
             .putInt(KEY_RECIPE_BUDGET, budgetMinutes)
+            .putInt(KEY_RECIPE_VERSION, RECIPE_VERSION)
             .apply()
     }
 
@@ -200,6 +203,9 @@ class StudyStore(context: Context) {
         const val KEY_BUDGET = "budget"
         const val KEY_RECIPE_DAY = "recipe_day"
         const val KEY_RECIPE_BUDGET = "recipe_budget"
+        const val KEY_RECIPE_VERSION = "recipe_version"
+        /** 配方结构/题量算法变更时 +1，旧缓存自动失效。 */
+        const val RECIPE_VERSION = 2
         const val KEY_RECIPE_JSON = "recipe_json"
         const val KEY_RECIPE_DONE_DAY = "recipe_done_day"
         const val KEY_RECIPE_DONE = "recipe_done"

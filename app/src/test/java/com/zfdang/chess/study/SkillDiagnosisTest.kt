@@ -201,7 +201,7 @@ class SkillDiagnosisTest {
     }
 
     @Test
-    fun `over completion is described as target reached instead of an overflow fraction`() {
+    fun `pass text reports accuracy only so it never disagrees with task list counts`() {
         var state = masteredState(except = "tactics-3")
         state = state.copy(
             skills = state.skills + ("tactics-3" to log(correct = 4, total = 10, days = listOf(1L))),
@@ -216,9 +216,24 @@ class SkillDiagnosisTest {
         )
         val plan = diagnose(state, done = mapOf(StudyModule.MIDDLEGAME to 14))
         val text = SkillDiagnosisEngine.todayPassText(plan)
-        assertTrue(text.contains("今日已练 14 题（目标 8，题量已达标）"))
-        assertTrue(text.contains("未通过"))
-        assertFalse(text.contains("14/8"))
+        assertTrue(text.contains("今日正确率 42%"))
+        assertTrue(text.contains("未通过（通过线 ≥75%）"))
+        // 题量只由任务列表报，通过结果里不再出现第二个题量。
+        assertFalse(text.contains("/"))
+        assertFalse(text.contains("14"))
+    }
+
+    @Test
+    fun `flow states the same order and counts as the steps`() {
+        var state = masteredState(except = "tactics-3")
+        state = state.copy(
+            skills = state.skills + ("tactics-3" to log(correct = 4, total = 10, days = listOf(1L))),
+        )
+        val plan = diagnose(state, planned = 6)
+        assertTrue(plan.flow.startsWith("主攻「"))
+        assertTrue(plan.flow.contains("共 6 道"))
+        assertTrue(plan.flow.contains("→ 实战 ${plan.playGames} 盘"))
+        assertTrue(plan.steps.first().contains("共 6 道"))
     }
 
     @Test
