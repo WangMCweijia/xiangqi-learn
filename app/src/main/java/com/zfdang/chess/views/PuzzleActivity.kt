@@ -530,6 +530,11 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
             skillIds = skillIdsFor(puzzle, module),
         )
         store.saveProgress(state)
+        // 当日的方案完成量按"做完一题记一题"落库：不再依赖回到上一页时补记，
+        // 这样中途退出、直接返回学习中心都能看到真实进度。
+        if (mode == StudySession.Mode.PRACTICE) {
+            store.addRecipeDone(today, module, 1)
+        }
     }
 
     /**

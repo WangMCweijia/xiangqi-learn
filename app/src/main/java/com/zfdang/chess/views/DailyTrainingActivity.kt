@@ -233,7 +233,16 @@ class DailyTrainingActivity : AppCompatActivity() {
             ).puzzles
         }
         if (puzzles.isEmpty()) {
-            toast("题库暂无「${skill.name}」的题目，先练杀法打底。")
+            // 技能题库缺口时退回到同模块的常规训练，避免点了按钮却停在每日训练页。
+            toast("「${skill.name}」题库不足，先按模块练。")
+            when (diagnosis.module) {
+                StudyModule.MATE -> startMatePractice()
+                StudyModule.ENDGAME ->
+                    startCategoryPractice(StudyModule.ENDGAME, PuzzleCategory.ENDGAME, 6)
+                StudyModule.MIDDLEGAME -> startRandomTacticPractice()
+                StudyModule.OPENING -> startOpeningQuiz()
+                StudyModule.PLAY -> startPlay()
+            }
             return
         }
         StudySession.start(
@@ -355,7 +364,7 @@ class DailyTrainingActivity : AppCompatActivity() {
             .maxOfOrNull { it.items } ?: fallback
     }
 
-    /** 一次训练结束后给个收尾，并把本次题量写回当日配方完成度。 */
+    /** 一次训练结束后给个收尾（完成量已在做题时逐题写回）。 */
     private fun showPracticeSummaryIfAny() {
         val results = StudySession.consumePracticeResults()
         if (results.isEmpty()) return
@@ -363,7 +372,6 @@ class DailyTrainingActivity : AppCompatActivity() {
         val total = results.size
         val rate = (correct * 100) / total
         val moduleLabel = RecipeEngine.label(StudySession.module)
-        store.addRecipeDone(LocalDate.now().toEpochDay(), StudySession.module, total)
         render()
         MaterialAlertDialogBuilder(this)
             .setBackground(AppCompatResources.getDrawable(this, R.drawable.ui_dialog_background))
