@@ -28,7 +28,7 @@ class SkillDiagnosisTest {
     private fun diagnose(
         state: ProgressState,
         today: Long = 10L,
-        done: Map<StudyModule, Int> = emptyMap(),
+        planDone: Map<String, Int> = emptyMap(),
         planned: Int = 8,
     ) = SkillDiagnosisEngine.diagnose(
         state = state,
@@ -37,7 +37,7 @@ class SkillDiagnosisTest {
         all = emptyList(),
         openingCount = 20,
         plannedItems = mapOf(StudyModule.MIDDLEGAME to planned),
-        doneItems = done,
+        planDone = planDone,
         budgetMinutes = 30,
         dueReviewCount = 4,
     )
@@ -69,43 +69,28 @@ class SkillDiagnosisTest {
         assertEquals("tactics-3", plan.focus?.skill?.id)
 
         // 主攻还没做完：下一步仍是主攻。
-        val first = SkillDiagnosisEngine.nextAction(plan, state, 10L, emptyMap())
+        val first = SkillDiagnosisEngine.nextAction(plan, emptyMap())
         assertEquals(PlanAction.Kind.FOCUS, first?.kind)
         assertEquals(plan.budget, first?.count)
 
         // 主攻做完后：下一步是巩固，不会重复主攻。
-        val focusDone = mapOf(StudyModule.MIDDLEGAME to plan.target)
-        val second = SkillDiagnosisEngine.nextAction(plan, state, 10L, focusDone)
+        val focusDone = mapOf(SkillDiagnosisEngine.FOCUS_KEY to plan.target)
+        val second = SkillDiagnosisEngine.nextAction(plan, focusDone)
         assertEquals(PlanAction.Kind.CONSOLIDATE, second?.kind)
         assertEquals(SkillDiagnosisEngine.SECONDARY_COUNT, second?.count)
         assertTrue(second?.skill?.id != "tactics-3")
 
-        // 巩固做完后：进入实战收尾。
-        val secondaryDone = state.copy(
-            dailyLog = listOf(
-                DailyStat(
-                    day = 10L,
-                    skills = plan.secondary.associate {
-                        it.skill.id to DayCount(SkillDiagnosisEngine.SECONDARY_COUNT, 3)
-                    },
-                ),
-            ),
-        )
-        val third = SkillDiagnosisEngine.nextAction(plan, secondaryDone, 10L, focusDone)
+        // 所有巩固做完后：进入实战收尾。
+        val secondaryDone = focusDone + plan.secondary.associate {
+            SkillDiagnosisEngine.secondaryKey(it.skill.id) to SkillDiagnosisEngine.SECONDARY_COUNT
+        }
+        val third = SkillDiagnosisEngine.nextAction(plan, secondaryDone)
         assertEquals(PlanAction.Kind.PLAY, third?.kind)
         assertEquals(plan.playGames, third?.count)
 
         // 实战也完成：今日没有下一步。
-        val allDone = secondaryDone.copy(
-            dailyLog = listOf(
-                DailyStat(
-                    day = 10L,
-                    games = plan.playGames,
-                    skills = secondaryDone.dailyLog.first().skills,
-                ),
-            ),
-        )
-        assertNull(SkillDiagnosisEngine.nextAction(plan, allDone, 10L, focusDone))
+        val allDone = secondaryDone + (SkillDiagnosisEngine.PLAY_KEY to plan.playGames)
+        assertNull(SkillDiagnosisEngine.nextAction(plan, allDone))
     }
 
     @Test
@@ -116,7 +101,7 @@ class SkillDiagnosisTest {
         )
         val plan = diagnose(state)
         val marks = SkillDiagnosisEngine.stepDone(
-            plan, state, 10L, mapOf(StudyModule.MIDDLEGAME to plan.target),
+            plan, mapOf(SkillDiagnosisEngine.FOCUS_KEY to plan.target),
         )
         assertTrue(marks[0])
         assertEquals(1 + plan.secondary.size + 1, marks.size)
@@ -146,7 +131,10 @@ class SkillDiagnosisTest {
                 ),
             ),
         )
-        val passed = diagnose(state, done = mapOf(StudyModule.MIDDLEGAME to 8))
+        val passed = diagnose(
+            state,
+            planDone = mapOf(SkillDiagnosisEngine.FOCUS_KEY to 8),
+        )
         assertTrue(passed.todayPassed == true)
         assertEquals(8, passed.todayAnswered)
         assertEquals(8, passed.todayDone)
@@ -196,7 +184,7 @@ class SkillDiagnosisTest {
         assertEquals(3, plan.newCount)
         assertTrue(plan.steps.first().contains("共 6 道"))
         // 实际开练也必须只练 6 题，不能按预算 8 题。
-        val action = SkillDiagnosisEngine.nextAction(plan, state, 10L, emptyMap())
+        val action = SkillDiagnosisEngine.nextAction(plan, emptyMap())
         assertEquals(6, action!!.count)
     }
 
@@ -214,7 +202,10 @@ class SkillDiagnosisTest {
                 ),
             ),
         )
-        val plan = diagnose(state, done = mapOf(StudyModule.MIDDLEGAME to 14))
+        val plan = diagnose(
+            state,
+            planDone = mapOf(SkillDiagnosisEngine.FOCUS_KEY to 14),
+        )
         val text = SkillDiagnosisEngine.todayPassText(plan)
         assertTrue(text.contains("今日正确率 42%"))
         assertTrue(text.contains("未通过（通过线 ≥75%）"))
@@ -237,14 +228,14 @@ class SkillDiagnosisTest {
     }
 
     @Test
-    fun `focus step completes from skill progress even when module counter lags`() {
+    fun `free practice never completes a plan step`() {
         var state = masteredState(except = "tactics-3")
         state = state.copy(
-            skills = state.skills + ("tactics-3" to log(correct = 4, total = 10, days = listOf(1L))),
+            skills = state.skills - "mate-5" + ("tactics-3" to log(correct = 4, total = 10, days = listOf(1L))),
         )
         val plan = diagnose(state)
-        // 按技能练满了，但模块计数没记上：不能还卡在第一步。
-        val practiced = state.copy(
+        // 自由加练练满了同模块同技能，但队列记账为空：方案仍停在第一步。
+        val practicedFreely = state.copy(
             dailyLog = listOf(
                 DailyStat(
                     day = 10L,
@@ -252,8 +243,28 @@ class SkillDiagnosisTest {
                 ),
             ),
         )
-        val marks = SkillDiagnosisEngine.stepDone(plan, practiced, 10L, emptyMap())
-        assertTrue(marks[0])
+        assertFalse(SkillDiagnosisEngine.stepDone(plan, emptyMap())[0])
+        assertEquals(PlanAction.Kind.FOCUS, SkillDiagnosisEngine.nextAction(plan, emptyMap())?.kind)
+        // 只有从队列开练（记账命中）才算完成。
+        val planDone = mapOf(SkillDiagnosisEngine.FOCUS_KEY to plan.target)
+        assertTrue(SkillDiagnosisEngine.stepDone(plan, planDone)[0])
+        assertEquals(PlanAction.Kind.CONSOLIDATE, SkillDiagnosisEngine.nextAction(plan, planDone)?.kind)
+        // practicedFreely 只用于说明"答题记录本身不再决定队列进度"。
+        assertEquals(plan.target, practicedFreely.dailyLog.first().skill("tactics-3")?.answered)
+    }
+
+    @Test
+    fun `partially finished focus continues with the remaining count`() {
+        var state = masteredState(except = "tactics-3")
+        state = state.copy(
+            skills = state.skills - "mate-5" + ("tactics-3" to log(correct = 4, total = 10, days = listOf(1L))),
+        )
+        val plan = diagnose(state, planned = 6)
+        val action = SkillDiagnosisEngine.nextAction(
+            plan, mapOf(SkillDiagnosisEngine.FOCUS_KEY to 2),
+        )
+        assertEquals(4, action?.count)
+        assertEquals(6, action?.required)
     }
 
     @Test

@@ -48,6 +48,8 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         const val EXTRA_CASUAL = "extra_casual_play"
         /** 首页自选的对手难度（AiTier.name）。 */
         const val EXTRA_AI_TIER = "extra_ai_tier"
+        /** 从今日队列进入的实战步骤键（play）；带此值才计入今日方案。 */
+        const val EXTRA_PLAN_STEP = "extra_plan_step"
     }
 
     // 防止重复点击
@@ -1146,8 +1148,13 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
             // 实战诊断：把这一局的阶段损失、失误类型存成摘要，供学习中心双轨诊断使用。
             state = ProgressTracker.recordGameRecord(state, buildGameRecord(result, today, store))
             store.saveProgress(state)
-            // 结算回写：一局实战计入当日配方的"实战"盘数。
-            store.addRecipeDone(today, com.zfdang.chess.study.StudyModule.PLAY, 1)
+            // 结算回写：从今日队列进入的实战计入方案；其余对局算自由加练。
+            val planStep = intent.getStringExtra(EXTRA_PLAN_STEP)
+            if (planStep != null) {
+                store.addPlanDone(today, planStep, 1)
+            } else {
+                store.addFreeDone(today, com.zfdang.chess.study.StudyModule.PLAY, 1)
+            }
             Log.d("PlayActivity", "recorded game outcome=$result, total=${state.recentGames.size}")
         } catch (e: Exception) {
             Log.w("PlayActivity", "record game outcome failed", e)

@@ -25,7 +25,11 @@ class OpeningQuizRunner(
     private val onFinished: () -> Unit,
 ) {
 
-    fun run(questions: List<OpeningQuestion>, redo: Boolean) {
+    /**
+     * @param redo        true = 错题本重做，按 settleReview 消账（做对毕业，做错推到下一段间隔）
+     * @param planStepKey 今日队列步骤键；null = 自由加练，不计入今日方案
+     */
+    fun run(questions: List<OpeningQuestion>, redo: Boolean, planStepKey: String? = null) {
         val answers = mutableListOf<Pair<String, Boolean>>()
         var i = 0
 
@@ -43,8 +47,12 @@ class OpeningQuizRunner(
                         skillIds = skillId?.let { listOf(it) } ?: emptyList(),
                     )
                 }
-                // 结算回写：本组开局题计入当日配方完成度。
-                store.addRecipeDone(today, StudyModule.OPENING, questions.size)
+                // 结算回写：从今日队列进来的计入方案；自由加练单独记账。
+                if (planStepKey != null) {
+                    store.addPlanDone(today, planStepKey, questions.size)
+                } else {
+                    store.addFreeDone(today, StudyModule.OPENING, questions.size)
+                }
             }
             store.saveProgress(state)
 

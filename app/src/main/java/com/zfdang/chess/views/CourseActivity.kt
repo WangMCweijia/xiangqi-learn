@@ -281,7 +281,6 @@ class CourseActivity : AppCompatActivity() {
                 )
             }
             store.saveProgress(state)
-            store.addRecipeDone(today, StudyModule.OPENING, answers.size)
             val correct = answers.count { it.second }
             dialog("开局常识完成", "答对 $correct/${answers.size}。\n做错的题已收进错题本。")
             render()
@@ -385,9 +384,7 @@ class CourseActivity : AppCompatActivity() {
             StudySession.Gate.PROMOTION -> result.correct >= CourseProgress.PROMOTION_PASS
             StudySession.Gate.NONE -> false
         }
-        if (passed) {
-            store.addRecipeDone(today, StudyModule.MATE, result.total)
-        }
+        // 课程练习不再写"今日配方完成度"：今日完成度只认每日训练队列。
         when (result.gate) {
             StudySession.Gate.PLACEMENT -> {
                 if (passed) {

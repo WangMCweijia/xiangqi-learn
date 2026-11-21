@@ -71,65 +71,6 @@
                 android:insetBottom="0dp"/>
         </LinearLayout>
 
-        <!-- 下一步方案：精确到知识点的诊断结论 -->
-        <LinearLayout
-            android:id="@+id/hub_plan_card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:layout_marginTop="16dp"
-            android:background="@color/ui_surface"
-            android:padding="16dp"
-            android:visibility="gone">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="下一步方案 · NEXT"
-                android:textSize="12sp"
-                android:textColor="@color/ui_muted"
-                android:letterSpacing="0.12"/>
-
-            <TextView
-                android:id="@+id/hub_plan_headline"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:textColor="@color/ui_ink"
-                android:layout_marginTop="8dp"/>
-
-            <TextView
-                android:id="@+id/hub_plan_body"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textSize="13sp"
-                android:lineSpacingExtra="3dp"
-                android:textColor="@color/ui_ink"
-                android:layout_marginTop="6dp"/>
-
-            <TextView
-                android:id="@+id/hub_plan_pass"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textSize="12sp"
-                android:textColor="@color/ui_muted"
-                android:layout_marginTop="6dp"/>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/hub_plan_start"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="10dp"
-                android:text="按方案开练　→"
-                android:textSize="14sp"
-                android:textColor="@color/white"
-                app:backgroundTint="@color/ui_red"
-                app:cornerRadius="14dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"/>
-        </LinearLayout>
-
         <!-- 一、本级课程：长期任务 -->
         <LinearLayout
             android:id="@+id/hub_course_card"
@@ -181,7 +122,7 @@
                 android:layout_marginTop="6dp"/>
         </LinearLayout>
 
-        <!-- 二、每日训练：今日配方与各训练入口都在这一页里面 -->
+        <!-- 二、今日训练：唯一入口，队列进度直接写在卡上 -->
         <LinearLayout
             android:id="@+id/hub_daily_card"
             android:layout_width="match_parent"
@@ -193,7 +134,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="每日训练 · 今日配方"
+                android:text="今日训练 · 今日方案"
                 android:textSize="12sp"
                 android:textColor="@color/ui_muted"
                 android:letterSpacing="0.12"/>
@@ -204,7 +145,7 @@
                 android:layout_height="wrap_content"
                 android:minHeight="72dp"
                 android:layout_marginTop="8dp"
-                android:text="每日训练　 →\n今日配方与训练入口"
+                android:text="今日训练　 →\n主攻 → 巩固 → 实战，一条队列做完"
                 android:textSize="15sp"
                 android:gravity="start|center_vertical"
                 android:paddingStart="20dp"
