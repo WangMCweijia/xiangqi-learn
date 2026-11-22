@@ -187,6 +187,7 @@ class StudyHubActivity : AppCompatActivity() {
         val dueCount = ProgressTracker.dueReviews(progress, today)
         // 先做一次不带配方题量的诊断：只为了拿到主攻技能，生成带主攻标注的配方。
         val planDone = store.loadPlanDone(today)
+        val planCorrect = store.loadPlanCorrect(today)
         // 当天队列一次定死：第一次打开生成并保存，之后学习中心与今日训练读同一份，练完一项也不会换技能。
         val todayLock = store.loadPlanLock(today, level)
         val prePlan = SkillDiagnosisEngine.diagnose(
@@ -198,6 +199,7 @@ class StudyHubActivity : AppCompatActivity() {
             openingCount = OpeningQuestions.count(),
             plannedItems = emptyMap(),
             planDone = planDone,
+            planCorrect = planCorrect,
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
             lock = todayLock,
@@ -241,6 +243,7 @@ class StudyHubActivity : AppCompatActivity() {
             plannedItems = todayRecipe.tasks.groupBy { it.module }
                 .mapValues { (_, tasks) -> tasks.sumOf { it.items } },
             planDone = store.loadPlanDone(today),
+            planCorrect = store.loadPlanCorrect(today),
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
             lock = lock,

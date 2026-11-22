@@ -174,6 +174,8 @@ object SkillDiagnosisEngine {
         openingCount: Int = OpeningQuestions.count(),
         plannedItems: Map<StudyModule, Int> = emptyMap(),
         planDone: Map<String, Int> = emptyMap(),
+        /** 队列内答对数：通过率只看队列里的答题，自由加练不参与。 */
+        planCorrect: Map<String, Int> = emptyMap(),
         budgetMinutes: Int = 30,
         dueReviewCount: Int = 0,
         /** 当天已锁定的队列：锁定后只更新完成度，不再因为练完一项就换技能。 */
@@ -262,11 +264,12 @@ object SkillDiagnosisEngine {
         // 今日通过：队列完成量达标 + 当日该模块正确率 ≥75%。
         // 完成量只取队列记账，自由加练不会把方案步骤"做满"。
         val done = planDone[FOCUS_KEY] ?: 0
-        val moduleToday = focus?.let { state.dailyLog.lastOrNull { d -> d.day == today }?.module(it.module) }
+        val queueCorrect = planCorrect[FOCUS_KEY] ?: 0
+        // 通过率只统计从今日队列开练的题：自由加练既不改变完成量，也不该把方案"补"成通过。
         val passed: Boolean? = when {
             focus == null -> null
-            done == 0 && (moduleToday?.answered ?: 0) == 0 -> null
-            else -> done >= target && (moduleToday?.accuracy ?: 0.0) >= StudyPlan.PASS_RATE
+            done == 0 -> null
+            else -> done >= target && queueCorrect.toDouble() / done >= StudyPlan.PASS_RATE
         }
 
         val summary = GameDiagnosis.summarize(state.gameRecords)
@@ -361,8 +364,8 @@ object SkillDiagnosisEngine {
             todayPlanned = planned,
             todayDone = done,
             target = target,
-            todayAnswered = moduleToday?.answered ?: 0,
-            todayCorrect = moduleToday?.correct ?: 0,
+            todayAnswered = done,
+            todayCorrect = queueCorrect,
             todayPassed = passed,
             headline = headline,
             focusLine = focusLine,
