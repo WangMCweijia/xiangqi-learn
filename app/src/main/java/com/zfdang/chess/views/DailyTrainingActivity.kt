@@ -100,6 +100,7 @@ class DailyTrainingActivity : AppCompatActivity() {
         val overrides = store.loadSkillOverrides()
         val dueCount = ProgressTracker.dueReviews(progress, today)
         val planDone = store.loadPlanDone(today)
+        val planCorrect = store.loadPlanCorrect(today)
         // 与学习中心共用当天锁定：先打开哪个页面都一样，不会生成第二套队列。
         val todayLock = store.loadPlanLock(today, level)
         val prePlan = SkillDiagnosisEngine.diagnose(
@@ -111,6 +112,7 @@ class DailyTrainingActivity : AppCompatActivity() {
             openingCount = OpeningQuestions.count(),
             plannedItems = emptyMap(),
             planDone = planDone,
+            planCorrect = planCorrect,
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
             lock = todayLock,
@@ -152,6 +154,7 @@ class DailyTrainingActivity : AppCompatActivity() {
             plannedItems = todayRecipe.tasks.groupBy { it.module }
                 .mapValues { (_, tasks) -> tasks.sumOf { it.items } },
             planDone = planDone,
+            planCorrect = planCorrect,
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
             lock = lock,

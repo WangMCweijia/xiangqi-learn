@@ -197,6 +197,32 @@ class StudyStore(context: Context) {
             .apply()
     }
 
+    /** 队列内答对数：方案通过率只看队列答题，自由加练不参与。 */
+    fun loadPlanCorrect(epochDay: Long): Map<String, Int> {
+        if (prefs.getLong(KEY_PLAN_CORRECT_DAY, -1) != epochDay) return emptyMap()
+        val json = prefs.getString(KEY_PLAN_CORRECT, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(json)
+            val result = mutableMapOf<String, Int>()
+            obj.keys().forEach { key -> result[key] = obj.getInt(key) }
+            result
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun addPlanCorrect(epochDay: Long, key: String, count: Int) {
+        if (count <= 0 || key.isEmpty()) return
+        val current = loadPlanCorrect(epochDay).toMutableMap()
+        current[key] = (current[key] ?: 0) + count
+        val obj = JSONObject()
+        for ((k, n) in current) obj.put(k, n)
+        prefs.edit()
+            .putLong(KEY_PLAN_CORRECT_DAY, epochDay)
+            .putString(KEY_PLAN_CORRECT, obj.toString())
+            .apply()
+    }
+
     /**
      * 当天锁定的队列构成：同一天里学习中心与今日训练必须看到同一批技能。
      * 换天或换级后自动失效，返回 null 表示今天还没生成过队列。
@@ -275,6 +301,8 @@ class StudyStore(context: Context) {
         const val KEY_RECIPE_JSON = "recipe_json"
         const val KEY_PLAN_DONE_DAY = "plan_done_day"
         const val KEY_PLAN_DONE = "plan_done"
+        const val KEY_PLAN_CORRECT_DAY = "plan_correct_day"
+        const val KEY_PLAN_CORRECT = "plan_correct"
         const val KEY_PLAN_LOCK_DAY = "plan_lock_day"
         const val KEY_PLAN_LOCK_LEVEL = "plan_lock_level"
         const val KEY_PLAN_LOCK = "plan_lock"

@@ -29,6 +29,7 @@ class SkillDiagnosisTest {
         state: ProgressState,
         today: Long = 10L,
         planDone: Map<String, Int> = emptyMap(),
+        planCorrect: Map<String, Int> = emptyMap(),
         planned: Int = 8,
         lock: PlanLock? = null,
     ) = SkillDiagnosisEngine.diagnose(
@@ -39,6 +40,7 @@ class SkillDiagnosisTest {
         openingCount = 20,
         plannedItems = mapOf(StudyModule.MIDDLEGAME to planned),
         planDone = planDone,
+        planCorrect = planCorrect,
         budgetMinutes = 30,
         dueReviewCount = 4,
         lock = lock,
@@ -142,22 +144,17 @@ class SkillDiagnosisTest {
         val passed = diagnose(
             state,
             planDone = mapOf(SkillDiagnosisEngine.FOCUS_KEY to 8),
+            planCorrect = mapOf(SkillDiagnosisEngine.FOCUS_KEY to 7),
         )
         assertTrue(passed.todayPassed == true)
         assertEquals(8, passed.todayAnswered)
         assertEquals(8, passed.todayDone)
 
+        // 通过率只认队列内答题：队列 5/8 对就不通过，哪怕当天模块整体正确率很高。
         val failed = diagnose(
-            state.copy(
-                dailyLog = listOf(
-                    DailyStat(
-                        day = 10L,
-                        answered = 8,
-                        correct = 5,
-                        modules = mapOf(StudyModule.MIDDLEGAME.name to DayCount(8, 5)),
-                    ),
-                ),
-            )
+            state,
+            planDone = mapOf(SkillDiagnosisEngine.FOCUS_KEY to 8),
+            planCorrect = mapOf(SkillDiagnosisEngine.FOCUS_KEY to 5),
         )
         assertFalse(failed.todayPassed == true)
     }
@@ -213,6 +210,7 @@ class SkillDiagnosisTest {
         val plan = diagnose(
             state,
             planDone = mapOf(SkillDiagnosisEngine.FOCUS_KEY to 14),
+            planCorrect = mapOf(SkillDiagnosisEngine.FOCUS_KEY to 6),
         )
         val text = SkillDiagnosisEngine.todayPassText(plan)
         assertTrue(text.contains("今日正确率 42%"))
@@ -372,5 +370,29 @@ class SkillDiagnosisTest {
         assertTrue(summary.difficultyMismatch)
         assertTrue(summary.text.isNotEmpty())
         assertNotNull(summary.worstPhase)
+    }
+
+    @Test
+    fun `mid band data is not reported as insufficient sample`() {
+        // 练习 72.5%、实战 80%：样本足够，只是落在强弱判定线之间。
+        val state = ProgressState(
+            recentAnswers = mapOf(StudyModule.MIDDLEGAME to List(80) { it < 58 }),
+            recentGames = listOf(1.0, 1.0, 1.0, 1.0, 0.0),
+        )
+        val note = diagnose(state).gameNote
+        assertFalse("样本够了就不该再说样本不足", note.contains("样本还不够分层"))
+        assertTrue(note.contains("中间带"))
+    }
+
+    @Test
+    fun `insufficient sample says how many are still missing`() {
+        val state = ProgressState(
+            recentAnswers = mapOf(StudyModule.MIDDLEGAME to List(5) { true }),
+            recentGames = listOf(1.0),
+        )
+        val note = diagnose(state).gameNote
+        assertTrue(note.contains("样本还不够分层"))
+        assertTrue(note.contains("还差 5 题"))
+        assertTrue(note.contains("还差 2 盘"))
     }
 }
