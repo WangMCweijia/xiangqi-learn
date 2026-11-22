@@ -536,7 +536,10 @@ object SkillDiagnosisEngine {
     fun todayPassText(plan: StudyPlan): String {
         if (plan.focus == null) return ""
         val line = "通过线 ≥${(StudyPlan.PASS_RATE * 100).toInt()}%"
-        if (plan.todayPassed == null) return "今日还没开始（$line）"
+        if (plan.todayPassed == null) {
+            // 已经练过、但答对数没记上（升级当天）：不能说"还没开始"，那和 8/8 直接打架。
+            return if (plan.todayDone > 0) "今日正确率未记录（$line）" else "今日还没开始（$line）"
+        }
         val acc = plan.todayAccuracy?.let { "${(it * 100).toInt()}%" } ?: "—"
         val passed = if (plan.todayPassed == true) "已通过" else "未通过"
         return "今日正确率 $acc · $passed（$line）"

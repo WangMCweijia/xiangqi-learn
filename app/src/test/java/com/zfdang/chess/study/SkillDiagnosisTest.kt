@@ -395,4 +395,16 @@ class SkillDiagnosisTest {
         assertTrue(note.contains("还差 5 题"))
         assertTrue(note.contains("还差 2 盘"))
     }
+
+    @Test
+    fun `completed queue without recorded accuracy does not say not started`() {
+        // 升级当天：完成量记着 8 题，答对数还没记上。不能报"今日还没开始"。
+        val plan = diagnose(
+            ProgressState(),
+            planDone = mapOf(SkillDiagnosisEngine.FOCUS_KEY to 8),
+        )
+        val text = SkillDiagnosisEngine.todayPassText(plan)
+        assertFalse(text.contains("还没开始"))
+        assertTrue(text.contains("未记录"))
+    }
 }
