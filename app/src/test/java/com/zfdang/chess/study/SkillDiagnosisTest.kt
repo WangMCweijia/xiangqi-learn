@@ -373,4 +373,28 @@ class SkillDiagnosisTest {
         assertTrue(summary.text.isNotEmpty())
         assertNotNull(summary.worstPhase)
     }
+
+    @Test
+    fun `mid band data is not reported as insufficient sample`() {
+        // 练习 72.5%、实战 80%：样本足够，只是落在强弱判定线之间。
+        val state = ProgressState(
+            recentAnswers = mapOf(StudyModule.MIDDLEGAME to List(80) { it < 58 }),
+            recentGames = listOf(1.0, 1.0, 1.0, 1.0, 0.0),
+        )
+        val note = diagnose(state).gameNote
+        assertFalse("样本够了就不该再说样本不足", note.contains("样本还不够分层"))
+        assertTrue(note.contains("中间带"))
+    }
+
+    @Test
+    fun `insufficient sample says how many are still missing`() {
+        val state = ProgressState(
+            recentAnswers = mapOf(StudyModule.MIDDLEGAME to List(5) { true }),
+            recentGames = listOf(1.0),
+        )
+        val note = diagnose(state).gameNote
+        assertTrue(note.contains("样本还不够分层"))
+        assertTrue(note.contains("还差 5 题"))
+        assertTrue(note.contains("还差 2 盘"))
+    }
 }

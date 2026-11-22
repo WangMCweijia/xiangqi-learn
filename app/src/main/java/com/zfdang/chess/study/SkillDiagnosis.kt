@@ -437,6 +437,10 @@ object SkillDiagnosisEngine {
         val practiceWeak = practiceRate != null && practiceSamples.size >= 10 && practiceRate < 0.60
         val playStrong = playRate != null && playSamples.size >= 3 && playRate >= 0.60
         val playWeak = playRate != null && playSamples.size >= 3 && playRate <= 0.40
+        // 样本是否真的够：不够才说"样本不足"，够但落在中间带要另给结论，
+        // 否则练习 60–75%、实战 40–60% 这些组合会全部掉进兜底句，越练越说"样本不够"。
+        val practiceEnough = practiceSamples.size >= 10
+        val playEnough = playSamples.size >= 3
 
         val practiceText = practiceRate?.let { "练习正确率 ${(it * 100).toInt()}%（${practiceSamples.size} 题）" }
             ?: "练习样本不足"
@@ -453,8 +457,14 @@ object SkillDiagnosisEngine {
                 "题型不匹配：练习数据偏弱但实战能赢，先复测该技能，再换同知识点、不同步数的题。"
             practiceStrong && playStrong ->
                 "双轨都稳：可以准备晋级测试，或把时间挪到下一级预习。"
+            !practiceEnough || !playEnough -> {
+                val needQ = (10 - practiceSamples.size).coerceAtLeast(0)
+                val needG = (3 - playSamples.size).coerceAtLeast(0)
+                "样本还不够分层：练习还差 $needQ 题、实战还差 $needG 盘，补齐后再看这条结论。"
+            }
             else ->
-                "样本还不够分层：先把今日主攻跑完，练满 10 题 / 3 盘后再看这条结论。"
+                "数据落在中间带：练习 ${pct(practiceRate)}、实战 ${pct(playRate)}，还没形成明确结论。" +
+                    "先把主攻一组做到 ≥${(StudyPlan.PASS_RATE * 100).toInt()}%，再下 1–2 盘看能不能转化。"
         }
         return "双轨诊断：$practiceText，$playText。\n$verdict"
     }
