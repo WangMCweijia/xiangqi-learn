@@ -265,9 +265,13 @@ object SkillDiagnosisEngine {
         // 完成量只取队列记账，自由加练不会把方案步骤"做满"。
         val done = planDone[FOCUS_KEY] ?: 0
         val queueCorrect = planCorrect[FOCUS_KEY] ?: 0
+        // 旧版本只记完成量、没记答对数：升级当天无法还原正确率，先按"未判定"处理，
+        // 避免把已有进度显示成 0%。第二天起数据完整。
+        val hasAccuracy = done == 0 || planCorrect.containsKey(FOCUS_KEY)
         // 通过率只统计从今日队列开练的题：自由加练既不改变完成量，也不该把方案"补"成通过。
         val passed: Boolean? = when {
             focus == null -> null
+            !hasAccuracy -> null
             done == 0 -> null
             else -> done >= target && queueCorrect.toDouble() / done >= StudyPlan.PASS_RATE
         }
@@ -364,8 +368,8 @@ object SkillDiagnosisEngine {
             todayPlanned = planned,
             todayDone = done,
             target = target,
-            todayAnswered = done,
-            todayCorrect = queueCorrect,
+            todayAnswered = if (hasAccuracy) done else 0,
+            todayCorrect = if (hasAccuracy) queueCorrect else 0,
             todayPassed = passed,
             headline = headline,
             focusLine = focusLine,
