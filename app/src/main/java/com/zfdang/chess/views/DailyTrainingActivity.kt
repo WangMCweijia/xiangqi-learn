@@ -90,7 +90,7 @@ class DailyTrainingActivity : AppCompatActivity() {
                 .forEach { findViewById<Button>(it).isEnabled = false }
             return
         }
-        levelText.text = "当前等级：${LevelModel.title(level)}（$level 级）　预算 ${store.loadBudget()} 分钟"
+        levelText.text = "当前等级：${LevelModel.title(level)}（$level 级）"
 
         val today = LocalDate.now().toEpochDay()
         val progress = store.loadProgress()
@@ -100,6 +100,8 @@ class DailyTrainingActivity : AppCompatActivity() {
         val overrides = store.loadSkillOverrides()
         val dueCount = ProgressTracker.dueReviews(progress, today)
         val planDone = store.loadPlanDone(today)
+        // 与学习中心共用当天锁定：先打开哪个页面都一样，不会生成第二套队列。
+        val todayLock = store.loadPlanLock(today, level)
         val prePlan = SkillDiagnosisEngine.diagnose(
             state = progress,
             level = level,
@@ -111,7 +113,10 @@ class DailyTrainingActivity : AppCompatActivity() {
             planDone = planDone,
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
+            lock = todayLock,
         )
+        val lock = todayLock ?: SkillDiagnosisEngine.lockOf(prePlan)
+            .also { store.savePlanLock(today, level, it) }
         val focus = prePlan.focus
         // 与学习中心同一规则：主攻题量取预算与题库可练量的较小值，并写进今日配方。
         val focusBudget = focus?.let { f ->
@@ -149,6 +154,7 @@ class DailyTrainingActivity : AppCompatActivity() {
             planDone = planDone,
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
+            lock = lock,
         )
         plan = fullPlan
 

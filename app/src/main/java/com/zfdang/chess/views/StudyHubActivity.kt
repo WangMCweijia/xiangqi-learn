@@ -187,6 +187,8 @@ class StudyHubActivity : AppCompatActivity() {
         val dueCount = ProgressTracker.dueReviews(progress, today)
         // 先做一次不带配方题量的诊断：只为了拿到主攻技能，生成带主攻标注的配方。
         val planDone = store.loadPlanDone(today)
+        // 当天队列一次定死：第一次打开生成并保存，之后学习中心与今日训练读同一份，练完一项也不会换技能。
+        val todayLock = store.loadPlanLock(today, level)
         val prePlan = SkillDiagnosisEngine.diagnose(
             state = progress,
             level = level,
@@ -198,7 +200,10 @@ class StudyHubActivity : AppCompatActivity() {
             planDone = planDone,
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
+            lock = todayLock,
         )
+        val lock = todayLock ?: SkillDiagnosisEngine.lockOf(prePlan)
+            .also { store.savePlanLock(today, level, it) }
         val focusSkill = prePlan.focus?.skill
         val focusModule = prePlan.focus?.module
         // 主攻题量取"预算"和"题库实际可练量"的较小值，写进配方后与方案、开练保持同一个数字。
@@ -238,14 +243,14 @@ class StudyHubActivity : AppCompatActivity() {
             planDone = store.loadPlanDone(today),
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
+            lock = lock,
         )
         findViewById<Button>(R.id.hub_daily).text =
             "今日训练　 →\n" + queueHeadline(plan, store.loadPlanDone(today))
-        val passText = SkillDiagnosisEngine.todayPassText(plan)
-        findViewById<TextView>(R.id.hub_daily_summary).text = buildString {
-            append(plan.flow)
-            if (passText.isNotEmpty()) append("\n").append(passText)
-            if (plan.gameNote.isNotEmpty()) append("\n").append(plan.gameNote)
+        // 方案正文、通过率、双轨诊断都在今日训练页展开，学习中心这一层只留入口。
+        findViewById<TextView>(R.id.hub_daily_summary).apply {
+            text = ""
+            visibility = View.GONE
         }
 
         // 错题本：常驻入口，只要有错题就能看到，点进去按模块立即重做。

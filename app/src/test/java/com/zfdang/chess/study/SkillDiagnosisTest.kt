@@ -30,6 +30,7 @@ class SkillDiagnosisTest {
         today: Long = 10L,
         planDone: Map<String, Int> = emptyMap(),
         planned: Int = 8,
+        lock: PlanLock? = null,
     ) = SkillDiagnosisEngine.diagnose(
         state = state,
         level = lv,
@@ -40,7 +41,14 @@ class SkillDiagnosisTest {
         planDone = planDone,
         budgetMinutes = 30,
         dueReviewCount = 4,
+        lock = lock,
     )
+
+    /** 只留 tactics-3 一项瓶颈，其余技能达标。 */
+    private fun weakTactics(correct: Int, days: List<Long>) : ProgressState {
+        val state = masteredState(except = "tactics-3")
+        return state.copy(skills = state.skills + ("tactics-3" to log(correct, 10, days)))
+    }
 
     @Test
     fun `bottleneck is ranked before consolidate and becomes focus`() {
@@ -311,6 +319,41 @@ class SkillDiagnosisTest {
             finalFen = "",
         )
         assertTrue(record.conversionFailure)
+    }
+
+    @Test
+    fun `locked queue keeps the same skills after the focus is mastered`() {
+        val before = weakTactics(correct = 4, days = listOf(1L))
+        val first = diagnose(before)
+        assertEquals("tactics-3", first.focus?.skill?.id)
+        val lock = SkillDiagnosisEngine.lockOf(first)
+        assertEquals("tactics-3", lock.focusId)
+        assertEquals(first.secondary.map { it.skill.id }, lock.secondaryIds)
+
+        // 主攻练完、达标后：不锁会换技能，锁了必须还是同一条队列。
+        val after = weakTactics(correct = 10, days = listOf(1L, 2L))
+        assertTrue(diagnose(after).focus?.skill?.id != "tactics-3")
+        val locked = diagnose(after, lock = lock)
+        assertEquals("tactics-3", locked.focus?.skill?.id)
+        assertEquals(lock.secondaryIds, locked.secondary.map { it.skill.id })
+        assertEquals(first.target, locked.target)
+    }
+
+    @Test
+    fun `locked target ignores later recipe changes`() {
+        val state = weakTactics(correct = 4, days = listOf(1L))
+        val first = diagnose(state, planned = 6)
+        assertEquals(6, first.target)
+        val lock = SkillDiagnosisEngine.lockOf(first)
+        // 配方后来变成 8 题，今天仍按首次锁定的 6 题结算。
+        assertEquals(6, diagnose(state, planned = 8, lock = lock).target)
+    }
+
+    @Test
+    fun `empty lock does not pick a new focus when practice changes`() {
+        val state = weakTactics(correct = 3, days = listOf(1L))
+        assertNotNull(diagnose(state).focus)
+        assertNull(diagnose(state, lock = PlanLock(null, emptyList())).focus)
     }
 
     @Test

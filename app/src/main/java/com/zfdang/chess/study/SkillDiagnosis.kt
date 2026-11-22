@@ -33,6 +33,19 @@ data class SkillDiagnosis(
 }
 
 /**
+ * 当天锁定的队列构成：只记技能 id 与主攻完成线，完成度仍按当天实时数据计算。
+ *
+ * 为什么要锁：诊断是按当前正确率排名的，练完一项后状态就会变化。
+ * 不锁的话，同一天里每做一项队列就换一批技能，用户根本不知道自己今天在做什么。
+ */
+data class PlanLock(
+    val focusId: String?,
+    val secondaryIds: List<String>,
+    /** 当天主攻完成线（已按题库可练量收敛），锁定后不再随配方重算。 */
+    val focusTarget: Int = 0,
+)
+
+/**
  * 下一步学习方案：精确到知识点，而不是只给「今天偏哪个模块」。
  *
  * 练习侧与实战侧各出一份证据，再由 [SkillDiagnosisEngine] 合成行动步骤。
@@ -163,6 +176,8 @@ object SkillDiagnosisEngine {
         planDone: Map<String, Int> = emptyMap(),
         budgetMinutes: Int = 30,
         dueReviewCount: Int = 0,
+        /** 当天已锁定的队列：锁定后只更新完成度，不再因为练完一项就换技能。 */
+        lock: PlanLock? = null,
     ): StudyPlan {
         val lv = level.coerceIn(LevelModel.MIN_LEVEL, LevelModel.MAX_LEVEL)
         val course = Curriculum.of(lv)
@@ -208,25 +223,37 @@ object SkillDiagnosisEngine {
             .filter { it.state != SkillState.CONTENT_WIP }
             .sortedWith(comparator())
 
-        // 只把"题库里真的有对应题目"的技能放进今日队列：
-        // 否则会出现提示「巩固马炮收宫」、点进去却是别的残局题。
+        // 学习中心/今日训练在同一天必须看到同一条队列：
+        // 有当天锁就完全按锁走（包括"当天没有主攻"的空锁），只有当天第一次打开时才按排名生成。
         val hasBank = all.isNotEmpty()
-        val focus = ranked.firstOrNull {
-            it.state != SkillState.MASTERED && (!hasBank || it.available > 0)
+        val focus: SkillDiagnosis?
+        val secondary: List<SkillDiagnosis>
+        if (lock != null) {
+            focus = lock.focusId?.let { id -> diagnoses.firstOrNull { it.skill.id == id } }
+            secondary = lock.secondaryIds.mapNotNull { id -> diagnoses.firstOrNull { it.skill.id == id } }
+        } else {
+            focus = ranked.firstOrNull {
+                it.state != SkillState.MASTERED && (!hasBank || it.available > 0)
+            }
+            secondary = ranked.filter {
+                it !== focus && it.state != SkillState.MASTERED && (!hasBank || it.available > 0)
+            }
+                .filter { it.state == SkillState.BOTTLENECK || it.state == SkillState.CONSOLIDATE || it.state == SkillState.NOT_STARTED }
+                .take(2)
         }
-        val secondary = ranked.filter {
-            it !== focus && it.state != SkillState.MASTERED && (!hasBank || it.available > 0)
-        }
-            .filter { it.state == SkillState.BOTTLENECK || it.state == SkillState.CONSOLIDATE || it.state == SkillState.NOT_STARTED }
-            .take(2)
 
         val budget = budgetFor(budgetMinutes)
         // 以今日配方里该模块的题量为准：方案、队列、实际开练必须用同一个数字。
         // 题库不够时再按可练量收敛，避免文案写 8 道、实际只有 5 道。
         val planned = focus?.let { plannedItems[it.module] ?: 0 } ?: 0
         val plannedTarget = if (planned > 0) minOf(planned, budget) else budget
-        val target = focus?.takeIf { it.available > 0 }
-            ?.let { minOf(plannedTarget, it.available) } ?: plannedTarget
+        // 已锁定就沿用当天第一次算出的完成线，配方重算不会改变今天的题量。
+        val target = if (lock != null && lock.focusTarget > 0) {
+            lock.focusTarget
+        } else {
+            focus?.takeIf { it.available > 0 }
+                ?.let { minOf(plannedTarget, it.available) } ?: plannedTarget
+        }
         val minutes = planMinutesFor(target)
         val review = if (focus == null) 0 else minOf(3, dueReviewCount, target)
         val newCount = if (focus == null) 0 else (target - review).coerceAtLeast(0)
@@ -442,6 +469,13 @@ object SkillDiagnosisEngine {
     const val PLAY_KEY = "play"
 
     fun secondaryKey(skillId: String): String = "secondary:$skillId"
+
+    /** 把当前方案固化成当天锁：当天第一次打开时保存，之后所有入口都读同一份。 */
+    fun lockOf(plan: StudyPlan): PlanLock = PlanLock(
+        focusId = plan.focus?.skill?.id,
+        secondaryIds = plan.secondary.map { it.skill.id },
+        focusTarget = plan.target,
+    )
 
     /** 今日队列：主攻 → 巩固（各 3 题）→ 实战收尾。 */
     fun queue(plan: StudyPlan): List<PlanAction> {

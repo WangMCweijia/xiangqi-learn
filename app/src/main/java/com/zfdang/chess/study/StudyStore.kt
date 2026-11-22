@@ -197,6 +197,43 @@ class StudyStore(context: Context) {
             .apply()
     }
 
+    /**
+     * 当天锁定的队列构成：同一天里学习中心与今日训练必须看到同一批技能。
+     * 换天或换级后自动失效，返回 null 表示今天还没生成过队列。
+     */
+    fun loadPlanLock(epochDay: Long, level: Int): PlanLock? {
+        if (prefs.getLong(KEY_PLAN_LOCK_DAY, -1) != epochDay) return null
+        if (prefs.getInt(KEY_PLAN_LOCK_LEVEL, -1) != level) return null
+        val json = prefs.getString(KEY_PLAN_LOCK, null) ?: return null
+        return try {
+            val obj = JSONObject(json)
+            val focusId = obj.optString("focus", "").takeIf { it.isNotEmpty() }
+            val arr = obj.optJSONArray("secondary") ?: org.json.JSONArray()
+            PlanLock(
+                focusId = focusId,
+                secondaryIds = (0 until arr.length())
+                    .mapNotNull { arr.optString(it, "").takeIf { id -> id.isNotEmpty() } },
+                focusTarget = obj.optInt("target", 0),
+            )
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun savePlanLock(epochDay: Long, level: Int, lock: PlanLock) {
+        val obj = JSONObject()
+        lock.focusId?.let { obj.put("focus", it) }
+        val arr = org.json.JSONArray()
+        lock.secondaryIds.forEach { arr.put(it) }
+        obj.put("secondary", arr)
+        obj.put("target", lock.focusTarget)
+        prefs.edit()
+            .putLong(KEY_PLAN_LOCK_DAY, epochDay)
+            .putInt(KEY_PLAN_LOCK_LEVEL, level)
+            .putString(KEY_PLAN_LOCK, obj.toString())
+            .apply()
+    }
+
     /** 今日自由加练量：不计入今日方案，只在页面上单列显示。 */
     fun loadFreeDone(epochDay: Long): Map<StudyModule, Int> {
         if (prefs.getLong(KEY_FREE_DONE_DAY, -1) != epochDay) return emptyMap()
@@ -238,6 +275,9 @@ class StudyStore(context: Context) {
         const val KEY_RECIPE_JSON = "recipe_json"
         const val KEY_PLAN_DONE_DAY = "plan_done_day"
         const val KEY_PLAN_DONE = "plan_done"
+        const val KEY_PLAN_LOCK_DAY = "plan_lock_day"
+        const val KEY_PLAN_LOCK_LEVEL = "plan_lock_level"
+        const val KEY_PLAN_LOCK = "plan_lock"
         const val KEY_FREE_DONE_DAY = "free_done_day"
         const val KEY_FREE_DONE = "free_done"
         const val KEY_CURRICULUM_VERSION = "curriculum_version"
