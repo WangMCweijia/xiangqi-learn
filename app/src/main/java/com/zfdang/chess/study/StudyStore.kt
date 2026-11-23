@@ -211,10 +211,11 @@ class StudyStore(context: Context) {
         }
     }
 
-    fun addPlanCorrect(epochDay: Long, key: String, count: Int) {
-        if (count <= 0 || key.isEmpty()) return
+    fun addPlanCorrect(epochDay: Long, key: String, correct: Boolean) {
+        if (key.isEmpty()) return
         val current = loadPlanCorrect(epochDay).toMutableMap()
-        current[key] = (current[key] ?: 0) + count
+        // 答错也要落一条记录，否则「练了但全错」会被误判成「没记录」。
+        current[key] = (current[key] ?: 0) + if (correct) 1 else 0
         val obj = JSONObject()
         for ((k, n) in current) obj.put(k, n)
         prefs.edit()
