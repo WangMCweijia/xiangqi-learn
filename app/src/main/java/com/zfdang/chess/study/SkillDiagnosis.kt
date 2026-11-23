@@ -261,19 +261,23 @@ object SkillDiagnosisEngine {
         val newCount = if (focus == null) 0 else (target - review).coerceAtLeast(0)
         val playGames = if (lv >= 5) 2 else 1
 
-        // 今日通过：队列完成量达标 + 当日该模块正确率 ≥75%。
-        // 完成量只取队列记账，自由加练不会把方案步骤"做满"。
+        // 今日正确率统计队列里的全部答题（主攻 + 巩固），不只主攻一步。
         val done = planDone[FOCUS_KEY] ?: 0
-        val queueCorrect = planCorrect[FOCUS_KEY] ?: 0
-        // 旧版本只记完成量、没记答对数：升级当天无法还原正确率，先按"未判定"处理，
-        // 避免把已有进度显示成 0%。第二天起数据完整。
-        val hasAccuracy = done == 0 || planCorrect.containsKey(FOCUS_KEY)
+        val queueKeys = buildList {
+            if (focus != null) add(FOCUS_KEY)
+            secondary.forEach { add(secondaryKey(it.skill.id)) }
+        }
+        val queueDone = queueKeys.sumOf { planDone[it] ?: 0 }
+        val queueCorrect = queueKeys.sumOf { planCorrect[it] ?: 0 }
+        // 练过的步骤都必须有答对数记录；缺记录才算真的"未记录"（升级当天老数据）。
+        val hasAccuracy = queueDone == 0 ||
+            queueKeys.all { k -> (planDone[k] ?: 0) == 0 || planCorrect.containsKey(k) }
         // 通过率只统计从今日队列开练的题：自由加练既不改变完成量，也不该把方案"补"成通过。
         val passed: Boolean? = when {
             focus == null -> null
             !hasAccuracy -> null
-            done == 0 -> null
-            else -> done >= target && queueCorrect.toDouble() / done >= StudyPlan.PASS_RATE
+            queueDone == 0 -> null
+            else -> queueDone >= target && queueCorrect.toDouble() / queueDone >= StudyPlan.PASS_RATE
         }
 
         val summary = GameDiagnosis.summarize(state.gameRecords)
@@ -368,7 +372,7 @@ object SkillDiagnosisEngine {
             todayPlanned = planned,
             todayDone = done,
             target = target,
-            todayAnswered = if (hasAccuracy) done else 0,
+            todayAnswered = if (hasAccuracy) queueDone else 0,
             todayCorrect = if (hasAccuracy) queueCorrect else 0,
             todayPassed = passed,
             headline = headline,

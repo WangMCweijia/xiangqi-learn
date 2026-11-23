@@ -543,7 +543,7 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
             if (stepKey != null) {
                 store.addPlanDone(today, stepKey, 1)
                 // 队列内答对数单独记：方案通过率只认队列答题，加练不参与。
-                if (correct) store.addPlanCorrect(today, stepKey, 1)
+                store.addPlanCorrect(today, stepKey, correct)
             } else {
                 store.addFreeDone(today, module, 1)
             }
