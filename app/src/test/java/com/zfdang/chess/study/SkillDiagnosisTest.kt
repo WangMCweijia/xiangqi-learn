@@ -215,6 +215,8 @@ class SkillDiagnosisTest {
         val text = SkillDiagnosisEngine.todayPassText(plan)
         assertTrue(text.contains("今日正确率 42%"))
         assertTrue(text.contains("未通过（通过线 ≥75%）"))
+        // 口径写清楚：只统计队列刷题，实战成绩不算在内。
+        assertTrue(text.contains("不含实战"))
         // 题量只由任务列表报，通过结果里不再出现第二个题量。
         assertFalse(text.contains("/"))
         assertFalse(text.contains("14"))
