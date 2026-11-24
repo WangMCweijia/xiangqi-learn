@@ -164,7 +164,8 @@ object GameDiagnosis {
             StudyModule.ENDGAME to endgame,
         ).filter { it.second > 0.0 }.maxByOrNull { it.second }?.first
         val text = buildString {
-            append("近 ${recent.size} 盘：开局失分 ${fmt(opening)}、中局 ${fmt(middlegame)}、残局 ${fmt(endgame)}")
+            append("近 ${recent.size} 盘：开局失分 ${fmt(opening)}、中局失分 ${fmt(middlegame)}、")
+            append(if (endgame < 0.05) "残局未失分" else "残局失分 ${fmt(endgame)}")
             if (blunders + mistakes > 0) {
                 append("；大漏 $blunders 次、失误 $mistakes 次")
             }
