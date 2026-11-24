@@ -609,6 +609,8 @@ class DailyTrainingActivity : AppCompatActivity() {
     private fun openGame(planStepKey: String?) {
         val intent = Intent(this, GameActivity::class.java)
         if (planStepKey != null) intent.putExtra(GameActivity.EXTRA_PLAN_STEP, planStepKey)
+        // 实战任务每次重开：不恢复上一盘存档（否则会一直回到那局已结束的棋）。
+        intent.putExtra(GameActivity.EXTRA_NEW_GAME, true)
         startActivity(intent)
     }
 
