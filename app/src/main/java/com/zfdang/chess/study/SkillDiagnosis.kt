@@ -453,9 +453,9 @@ object SkillDiagnosisEngine {
         val practiceEnough = practiceSamples.size >= 10
         val playEnough = playSamples.size >= 3
 
-        val practiceText = practiceRate?.let { "练习正确率 ${(it * 100).toInt()}%（${practiceSamples.size} 题）" }
+        val practiceText = practiceRate?.let { "练习正确率 ${(it * 100).toInt()}%（最近 ${practiceSamples.size} 题）" }
             ?: "练习样本不足"
-        val playText = playRate?.let { "实战得分率 ${(it * 100).toInt()}%（${playSamples.size} 盘）" }
+        val playText = playRate?.let { "实战得分率 ${(it * 100).toInt()}%（最近 ${playSamples.size} 盘）" }
             ?: "实战样本不足"
 
         val verdict = when {
@@ -474,10 +474,10 @@ object SkillDiagnosisEngine {
                 "样本还不够分层：练习还差 $needQ 题、实战还差 $needG 盘，补齐后再看这条结论。"
             }
             else ->
-                "数据落在中间带：练习 ${pct(practiceRate)}、实战 ${pct(playRate)}，还没形成明确结论。" +
-                    "先把主攻一组做到 ≥${(StudyPlan.PASS_RATE * 100).toInt()}%，再下 1–2 盘看能不能转化。"
+                "累计样本落在中间带：练习 ${pct(practiceRate)}、实战 ${pct(playRate)}，还没形成明确结论。" +
+                    "今天先把主攻一组做到 ≥${(StudyPlan.PASS_RATE * 100).toInt()}%，再下 1–2 盘看能不能转化。"
         }
-        return "双轨诊断：$practiceText，$playText。\n$verdict"
+        return "双轨诊断（累计样本，不是当天）：$practiceText，$playText。\n$verdict"
     }
 
     /** 巩固步骤的题量（与方案文案里的 "3 题" 保持一致）。 */
@@ -546,7 +546,8 @@ object SkillDiagnosisEngine {
         }
         val acc = plan.todayAccuracy?.let { "${(it * 100).toInt()}%" } ?: "—"
         val passed = if (plan.todayPassed == true) "已通过" else "未通过"
-        return "今日正确率 $acc · $passed（$line）"
+        // 明确标注口径：这个数字只算队列里的刷题，实战不算在内。
+        return "今日正确率 $acc（只看队列刷题，不含实战）· $passed（$line）"
     }
 
     /** 供 UI 显示日期（最近练习日）。 */
