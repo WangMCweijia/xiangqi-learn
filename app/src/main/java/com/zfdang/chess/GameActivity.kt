@@ -50,6 +50,8 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         const val EXTRA_AI_TIER = "extra_ai_tier"
         /** 从今日队列进入的实战步骤键（play）；带此值才计入今日方案。 */
         const val EXTRA_PLAN_STEP = "extra_plan_step"
+        /** 每次进入都开新局：学习中心的实战任务不该接着上一盘（尤其是已结束的那盘）。 */
+        const val EXTRA_NEW_GAME = "extra_new_game"
     }
 
     // 防止重复点击
@@ -139,10 +141,12 @@ class GameActivity() : AppCompatActivity(), View.OnTouchListener, ControllerList
         controller = GameController(this)
         // 首页休闲对弈：自选难度只作用于本局，不写入学习进度，也不读写学习中心的存档。
         isCasual = intent.getBooleanExtra(EXTRA_CASUAL, false)
+        // 学习中心实战任务每次都要开新局，不能恢复上一盘（旧逻辑会把结束的那盘反复摆出来）。
+        val wantsNewGame = intent.getBooleanExtra(EXTRA_NEW_GAME, false)
         if (isCasual) {
             com.zfdang.chess.study.AiTier.fromName(intent.getStringExtra(EXTRA_AI_TIER))
                 ?.let { controller.settings.aiTierOverride = it }
-        } else {
+        } else if (!wantsNewGame) {
             controller.loadGameStatus()
         }
 
