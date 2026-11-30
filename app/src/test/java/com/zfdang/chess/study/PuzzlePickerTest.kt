@@ -43,7 +43,7 @@ class PuzzlePickerTest {
     @Test
     fun `fills from least recently seen when fresh pool is short`() {
         val pool = (1..5).map { puzzle("p$it") }
-        val recent = mapOf("p1" to 100L, "p2" to 95L, "p3" to 90L, "p4" to 85L)
+        val recent = mapOf("p1" to 100L, "p2" to 95L, "p3" to 90L, "p4" to 91L)
         val picked = PuzzlePicker.choose(pool, 5, recent, today = 100L, windowDays = 10)
         assertEquals(5, picked.size)
         // p5 是新题排最前；p1 最近出过，只能最后补
