@@ -95,6 +95,10 @@ jobs:
         # 门禁：中局战术标签必须按正解第一着复算一致，防止手改题库后"这节课练什么"变成假话
         run: python3 tools/pipe/check_motifs.py app/src/main/assets/study/puzzles_mate.json
 
+      - name: Verify study coverage
+        # 门禁：每个技能的可练题量必须够一轮轮换，否则每日训练会反复出同一批题
+        run: python3 tools/pipe/coverage.py app/src/main/assets/study/puzzles_mate.json --fail
+
       - name: Test, lint and build release APK
         # 暂时只出 armv8-dotprod：release 包已由 Secrets 签名，PR/推送都可直接下载安装。
         run: ./gradlew testArmv8-dotprod-DebugUnitTest lintArmv8-dotprod-Debug assembleArmv8-dotprod-Release --stacktrace

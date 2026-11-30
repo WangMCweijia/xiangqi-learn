@@ -1,7 +1,8 @@
 package com.zfdang.chess.study
 
 import android.content.Context
-import org.json.JSONObject
+import android.util.JsonReader
+import java.io.InputStreamReader
 import kotlin.random.Random
 
 /** 一道题（与 tools/pipe/build_mate_puzzles.py 输出格式对应）。 */
@@ -19,7 +20,7 @@ data class Puzzle(
     val source: String,
     /**
      * 经 verify_alts.py 校验过的备选正解线（完整着法序列，含各自的防守应着）。
-     * 360/744 道题有多解数据；判定时优先与这些线比对，失败才回落到运行时引擎核验。
+     * 判定时优先与这些线比对，失败才回落到运行时引擎核验。
      */
     val alternatives: List<List<String>> = emptyList(),
     /** 所有能成杀的首着（含正解首着），由题库流水线枚举。 */
@@ -79,36 +80,22 @@ object PuzzleBank {
     fun load(context: Context): List<Puzzle> {
         cached?.let { return it }
         val puzzles = try {
-            context.assets.open("study/puzzles_mate.json").bufferedReader().use { reader ->
-                val obj = JSONObject(reader.readText())
-                val arr = obj.getJSONArray("puzzles")
-                (0 until arr.length()).mapNotNull { i ->
-                    val p = arr.getJSONObject(i)
-                    Puzzle(
-                        id = p.getString("id"),
-                        fen = p.getString("fen"),
-                        solution = (0 until p.getJSONArray("solution").length())
-                            .map { p.getJSONArray("solution").getString(it) },
-                        uciMate = p.optInt("uciMate", 0),
-                        steps = p.optInt("steps", 0),
-                        theme = p.optString("theme", ""),
-                        source = p.optString("source", ""),
-                        alternatives = p.optJSONArray("alternatives")?.let { alts ->
-                            (0 until alts.length()).map { i ->
-                                val line = alts.getJSONArray(i)
-                                (0 until line.length()).map { line.getString(it) }
+            context.assets.open("study/puzzles_mate.json").use { input ->
+                JsonReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
+                    val list = ArrayList<Puzzle>()
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "puzzles" -> {
+                                reader.beginArray()
+                                while (reader.hasNext()) list.add(readPuzzle(reader))
+                                reader.endArray()
                             }
-                        } ?: emptyList(),
-                        firstMoves = p.optJSONArray("firstMoves")?.let { fm ->
-                            (0 until fm.length()).map { fm.getString(it) }
-                        } ?: emptyList(),
-                        skills = p.optJSONArray("skills")?.let { sk ->
-                            (0 until sk.length()).map { sk.getString(it) }
-                        } ?: emptyList(),
-                        motifs = p.optJSONArray("motifs")?.let { mo ->
-                            (0 until mo.length()).map { mo.getString(it) }
-                        } ?: emptyList(),
-                    )
+                            else -> reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                    list
                 }
             }
         } catch (e: Exception) {
@@ -116,6 +103,71 @@ object PuzzleBank {
         }
         cached = puzzles
         return puzzles
+    }
+
+    /**
+     * 流式解析单题。题库已扩到上万道，用 JsonReader 边读边建对象，
+     * 避免 org.json 先把 5MB 文本建成整棵树（首屏会明显卡一下）。
+     */
+    private fun readPuzzle(reader: JsonReader): Puzzle {
+        var id = ""
+        var fen = ""
+        var solution: List<String> = emptyList()
+        var uciMate = 0
+        var steps = 0
+        var theme = ""
+        var source = ""
+        var alternatives: List<List<String>> = emptyList()
+        var firstMoves: List<String> = emptyList()
+        var skills: List<String> = emptyList()
+        var motifs: List<String> = emptyList()
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "id" -> id = reader.nextString()
+                "fen" -> fen = reader.nextString()
+                "solution" -> solution = readStringArray(reader)
+                "uciMate" -> uciMate = reader.nextInt()
+                "steps" -> steps = reader.nextInt()
+                "theme" -> theme = reader.nextString()
+                "source" -> source = reader.nextString()
+                "alternatives" -> alternatives = readStringArrayArray(reader)
+                "firstMoves" -> firstMoves = readStringArray(reader)
+                "skills" -> skills = readStringArray(reader)
+                "motifs" -> motifs = readStringArray(reader)
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        return Puzzle(
+            id = id,
+            fen = fen,
+            solution = solution,
+            uciMate = uciMate,
+            steps = steps,
+            theme = theme,
+            source = source,
+            alternatives = alternatives,
+            firstMoves = firstMoves,
+            skills = skills,
+            motifs = motifs,
+        )
+    }
+
+    private fun readStringArray(reader: JsonReader): List<String> {
+        val out = ArrayList<String>()
+        reader.beginArray()
+        while (reader.hasNext()) out.add(reader.nextString())
+        reader.endArray()
+        return out
+    }
+
+    private fun readStringArrayArray(reader: JsonReader): List<List<String>> {
+        val out = ArrayList<List<String>>()
+        reader.beginArray()
+        while (reader.hasNext()) out.add(readStringArray(reader))
+        reader.endArray()
+        return out
     }
 
     fun isAvailable(context: Context): Boolean = load(context).isNotEmpty()
@@ -127,19 +179,36 @@ object PuzzleBank {
      * @param steps 连杀步数（1=一步杀）；0 = 不限步数
      * @param count 需要题数；题库不足时返回全部可用题
      */
-    fun pick(context: Context, steps: Int, count: Int, rng: Random = Random): List<Puzzle> {
+    fun pick(
+        context: Context,
+        steps: Int,
+        count: Int,
+        rng: Random = Random,
+        recent: Map<String, Long> = emptyMap(),
+        today: Long = Long.MIN_VALUE,
+        windowDays: Int = PuzzlePicker.WINDOW_DAYS,
+    ): List<Puzzle> {
         val pool = load(context).filter { it.steps <= MAX_STEPS && (steps == 0 || it.steps == steps) }
-        return pool.shuffled(rng).take(count)
+        return PuzzlePicker.choose(pool, count, recent, today, windowDays, rng)
     }
 
     /**
      * 按步数区间抽题：训练用。题库里某一档的题量可能很薄（如一步杀只有十几道），
      * 用区间取题既保证题量，也能让难度平滑过渡。
      */
-    fun pickRange(context: Context, minSteps: Int, maxSteps: Int, count: Int, rng: Random = Random): List<Puzzle> {
+    fun pickRange(
+        context: Context,
+        minSteps: Int,
+        maxSteps: Int,
+        count: Int,
+        rng: Random = Random,
+        recent: Map<String, Long> = emptyMap(),
+        today: Long = Long.MIN_VALUE,
+        windowDays: Int = PuzzlePicker.WINDOW_DAYS,
+    ): List<Puzzle> {
         val top = maxSteps.coerceAtMost(MAX_STEPS)
         val pool = load(context).filter { it.steps in minSteps..top }
-        return pool.shuffled(rng).take(count)
+        return PuzzlePicker.choose(pool, count, recent, today, windowDays, rng)
     }
 
     /**
@@ -152,7 +221,10 @@ object PuzzleBank {
         count: Int,
         level: Int = 5,
         rng: Random = Random,
-    ): List<Puzzle> = pickCategory(load(context), category, count, level, rng)
+        recent: Map<String, Long> = emptyMap(),
+        today: Long = Long.MIN_VALUE,
+        windowDays: Int = PuzzlePicker.WINDOW_DAYS,
+    ): List<Puzzle> = pickCategory(load(context), category, count, level, rng, recent, today, windowDays)
 
     /** 同上，但吃现成的题列表（便于单测，不依赖 Context）。 */
     fun pickCategory(
@@ -161,6 +233,9 @@ object PuzzleBank {
         count: Int,
         level: Int = 5,
         rng: Random = Random,
+        recent: Map<String, Long> = emptyMap(),
+        today: Long = Long.MIN_VALUE,
+        windowDays: Int = PuzzlePicker.WINDOW_DAYS,
     ): List<Puzzle> {
         val filtered = filterCategory(all, category)
         // 题材内再按等级收窄难度：低等级只取低步数，中等级取中段，高等级才放开高步数。
@@ -181,7 +256,7 @@ object PuzzleBank {
         val hi = steps[(steps.size * hiFrac).toInt().coerceIn(0, steps.size - 1)]
         val narrowed = filtered.filter { it.steps in lo..hi }
         val pool = if (narrowed.size >= count) narrowed else filtered
-        return pool.shuffled(rng).take(count)
+        return PuzzlePicker.choose(pool, count, recent, today, windowDays, rng)
     }
 
     /** 某个技能抽题的结果：题量不足时会放宽条件，并把原因带回 UI 标注。 */
@@ -206,10 +281,15 @@ object PuzzleBank {
         count: Int,
         overrides: Map<String, List<String>> = emptyMap(),
         rng: Random = Random,
+        recent: Map<String, Long> = emptyMap(),
+        today: Long = Long.MIN_VALUE,
+        windowDays: Int = PuzzlePicker.WINDOW_DAYS,
     ): SkillPicks {
         if (count <= 0 || skill.domain == SkillDomain.OPENING) return SkillPicks(emptyList())
         val exact = all.filter { it.steps <= MAX_STEPS && SkillTags.matches(skill, it, overrides) }
-        if (exact.size >= count) return SkillPicks(exact.shuffled(rng).take(count))
+        if (exact.size >= count) {
+            return SkillPicks(PuzzlePicker.choose(exact, count, recent, today, windowDays, rng))
+        }
 
         val tag = skill.bank
         val widened = if (tag == null) exact else {
@@ -224,7 +304,11 @@ object PuzzleBank {
             pool.size < count -> "题库只有 ${pool.size} 题，已全部拿来练"
             else -> "题量不足，已放宽步数范围（±1 步）"
         }
-        return SkillPicks(pool.shuffled(rng).take(count), relaxed = true, note = note)
+        return SkillPicks(
+            PuzzlePicker.choose(pool, count, recent, today, windowDays, rng),
+            relaxed = true,
+            note = note,
+        )
     }
 
     /** 按等级课程抽题（晋级 / 定位验证用）：本级所有技能覆盖到的题去重后随机。 */
@@ -234,18 +318,20 @@ object PuzzleBank {
         count: Int,
         overrides: Map<String, List<String>> = emptyMap(),
         rng: Random = Random,
+        recent: Map<String, Long> = emptyMap(),
+        today: Long = Long.MIN_VALUE,
+        windowDays: Int = PuzzlePicker.WINDOW_DAYS,
     ): List<Puzzle> {
         if (count <= 0) return emptyList()
         val coursePool = all.filter { p ->
             p.steps <= MAX_STEPS && course.skills.any { SkillTags.matches(it, p, overrides) }
-        }.distinctBy { it.id }.shuffled(rng).toMutableList()
+        }.distinctBy { it.id }
         if (coursePool.size < count) {
             // 本级题库不足时用同库其余题补足，保证验证卷固定 10 题，不因题库缺口缩短。
             val extra = all.filter { it.steps <= MAX_STEPS && coursePool.none { c -> c.id == it.id } }
-                .shuffled(rng)
-            coursePool.addAll(extra.take(count - coursePool.size))
+            return PuzzlePicker.choose(coursePool + extra, count, recent, today, windowDays, rng)
         }
-        return coursePool.take(count)
+        return PuzzlePicker.choose(coursePool, count, recent, today, windowDays, rng)
     }
 
     /** 题目所属训练模块（按子力数与步数推断），验证卷按它写回正确率。 */

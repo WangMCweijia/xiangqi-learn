@@ -203,9 +203,13 @@ class StudyHubActivity : AppCompatActivity() {
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
             lock = todayLock,
+            avoidFocusId = if (todayLock == null) store.focusToRotate(today) else null,
         )
         val lock = todayLock ?: SkillDiagnosisEngine.lockOf(prePlan)
-            .also { store.savePlanLock(today, level, it) }
+            .also {
+                store.savePlanLock(today, level, it)
+                store.noteFocusDay(today, it.focusId)
+            }
         val focusSkill = prePlan.focus?.skill
         val focusModule = prePlan.focus?.module
         // 主攻题量取"预算"和"题库实际可练量"的较小值，写进配方后与方案、开练保持同一个数字。

@@ -27,6 +27,7 @@ import com.zfdang.chess.study.ProgressTracker
 import com.zfdang.chess.study.Puzzle
 import com.zfdang.chess.study.PuzzleBank
 import com.zfdang.chess.study.PuzzleCategory
+import com.zfdang.chess.study.PuzzlePicker
 import com.zfdang.chess.study.RecipeEngine
 import com.zfdang.chess.study.SkillDiagnosis
 import com.zfdang.chess.study.SkillDiagnosisEngine
@@ -116,9 +117,13 @@ class DailyTrainingActivity : AppCompatActivity() {
             budgetMinutes = budgetMinutes,
             dueReviewCount = dueCount,
             lock = todayLock,
+            avoidFocusId = if (todayLock == null) store.focusToRotate(today) else null,
         )
         val lock = todayLock ?: SkillDiagnosisEngine.lockOf(prePlan)
-            .also { store.savePlanLock(today, level, it) }
+            .also {
+                store.savePlanLock(today, level, it)
+                store.noteFocusDay(today, it.focusId)
+            }
         val focus = prePlan.focus
         // 与学习中心同一规则：主攻题量取预算与题库可练量的较小值，并写进今日配方。
         val focusBudget = focus?.let { f ->
@@ -226,6 +231,12 @@ class DailyTrainingActivity : AppCompatActivity() {
             }
             val passText = SkillDiagnosisEngine.todayPassText(plan)
             if (passText.isNotEmpty()) append("\n").append(passText)
+            // 题库扩充后仍可能有小池子技能：明确告诉用户这是"轮换复练"，不是出 bug。
+            plan.focus?.let { focus ->
+                if (focus.available in 1..15) {
+                    append("\n提示：该技能题库共 ${focus.available} 题，练完会轮换复练。")
+                }
+            }
             if (plan.gameNote.isNotEmpty()) append("\n").append(plan.gameNote)
         }
     }
@@ -266,14 +277,27 @@ class DailyTrainingActivity : AppCompatActivity() {
             return
         }
         val skill = diagnosis.skill
-        val puzzles = if (plan?.focus?.skill?.id == skill.id) {
-            focusPuzzles(diagnosis.module, skill, count)
+        val today = LocalDate.now().toEpochDay()
+        val recent = store.loadRecentPuzzles()
+        val isFocus = plan?.focus?.skill?.id == skill.id
+        val dueIds = if (isFocus) {
+            ProgressTracker.dueReviewItems(store.loadProgress(), today)
+                .filter { it.module == diagnosis.module }
+                .map { it.puzzleId }
+                .toSet()
+        } else {
+            emptySet()
+        }
+        val puzzles = if (isFocus) {
+            focusPuzzles(diagnosis.module, skill, count, recent, today)
         } else {
             PuzzleBank.pickForSkill(
                 PuzzleBank.load(this),
                 skill,
                 count,
                 store.loadSkillOverrides(),
+                recent = recent,
+                today = today,
             ).puzzles
         }
         if (puzzles.isEmpty()) {
@@ -289,12 +313,14 @@ class DailyTrainingActivity : AppCompatActivity() {
             }
             return
         }
+        store.notePuzzlesShown(puzzles.map { it.id }, today)
         StudySession.start(
             puzzles,
             StudySession.Mode.PRACTICE,
             diagnosis.module,
             skillId = skill.id,
             planStepKey = planStepKey,
+            reviewPuzzleIds = dueIds,
         )
         startActivity(Intent(this, PuzzleActivity::class.java))
     }
@@ -374,9 +400,14 @@ class DailyTrainingActivity : AppCompatActivity() {
      * 主攻训练的选题：与方案一致 —— 先做到期错题（最多 3 道），再补新题到预算题量。
      * 同一个练习会话里完成，答错的题会按普通练习重新进复习队列。
      */
-    private fun focusPuzzles(module: StudyModule, skill: CourseSkill, count: Int): List<Puzzle> {
+    private fun focusPuzzles(
+        module: StudyModule,
+        skill: CourseSkill,
+        count: Int,
+        recent: Map<String, Long> = emptyMap(),
+        today: Long = LocalDate.now().toEpochDay(),
+    ): List<Puzzle> {
         val bank = PuzzleBank.load(this)
-        val today = LocalDate.now().toEpochDay()
         val dueLimit = plan?.reviewCount ?: 3
         val due = ProgressTracker.dueReviewItems(store.loadProgress(), today)
             .filter { it.module == module }
@@ -385,7 +416,10 @@ class DailyTrainingActivity : AppCompatActivity() {
             .take(dueLimit)
         val needed = (count - due.size).coerceAtLeast(0)
         val picks = if (needed > 0) {
-            PuzzleBank.pickForSkill(bank, skill, needed, store.loadSkillOverrides()).puzzles
+            PuzzleBank.pickForSkill(
+                bank, skill, needed, store.loadSkillOverrides(),
+                recent = recent, today = today,
+            ).puzzles
         } else {
             emptyList()
         }
@@ -409,11 +443,16 @@ class DailyTrainingActivity : AppCompatActivity() {
             level <= 6 -> 2 to 4
             else -> 3 to 6
         }
-        val puzzles = PuzzleBank.pickRange(this, minSteps, maxSteps, count)
+        val puzzles = PuzzleBank.pickRange(
+            this, minSteps, maxSteps, count,
+            recent = store.loadRecentPuzzles(),
+            today = LocalDate.now().toEpochDay(),
+        )
         if (puzzles.isEmpty()) {
             toast("题库暂无 $minSteps-$maxSteps 步杀题目。")
             return
         }
+        store.notePuzzlesShown(puzzles.map { it.id }, LocalDate.now().toEpochDay())
         StudySession.start(
             puzzles, StudySession.Mode.PRACTICE, StudyModule.MATE,
             planStepKey = planStepKey,
@@ -437,11 +476,16 @@ class DailyTrainingActivity : AppCompatActivity() {
             return
         }
         val level = store.loadLevel().let { if (it == 0) 5 else it }
-        val puzzles = PuzzleBank.pickCategory(this, category, count, level)
+        val puzzles = PuzzleBank.pickCategory(
+            this, category, count, level,
+            recent = store.loadRecentPuzzles(),
+            today = LocalDate.now().toEpochDay(),
+        )
         if (puzzles.isEmpty()) {
             toast("题库里${RecipeEngine.label(module)}题材的题目还不够，先做杀法训练。")
             return
         }
+        store.notePuzzlesShown(puzzles.map { it.id }, LocalDate.now().toEpochDay())
         StudySession.start(
             puzzles, StudySession.Mode.PRACTICE, module,
             planStepKey = planStepKey,
@@ -535,8 +579,14 @@ class DailyTrainingActivity : AppCompatActivity() {
     ) {
         val overrides = store.loadSkillOverrides()
         val all = PuzzleBank.load(this)
+        val today = LocalDate.now().toEpochDay()
+        val recent = store.loadRecentPuzzles()
         val pools = TacticMotifs.ALL.mapNotNull { motif -> Curriculum.tacticSkill(motif.id) }
-            .map { skill -> all.filter { SkillTags.matches(skill, it, overrides) }.shuffled() }
+            .map { skill ->
+                all.filter { SkillTags.matches(skill, it, overrides) }.let { pool ->
+                    PuzzlePicker.choose(pool, pool.size, recent, today)
+                }
+            }
             .filter { it.isNotEmpty() }
         val picks = ArrayList<Puzzle>()
         var round = 0
@@ -557,6 +607,7 @@ class DailyTrainingActivity : AppCompatActivity() {
             toast("中局战术题库还没准备好。")
             return
         }
+        store.notePuzzlesShown(picks.map { it.id }, today)
         StudySession.start(
             picks, StudySession.Mode.PRACTICE, StudyModule.MIDDLEGAME,
             planStepKey = planStepKey,
@@ -574,16 +625,20 @@ class DailyTrainingActivity : AppCompatActivity() {
         skill: CourseSkill,
         count: Int = Curriculum.TARGET_PER_SKILL,
     ) {
+        val today = LocalDate.now().toEpochDay()
         val puzzles = PuzzleBank.pickForSkill(
             PuzzleBank.load(this),
             skill,
             count,
             store.loadSkillOverrides(),
+            recent = store.loadRecentPuzzles(),
+            today = today,
         ).puzzles
         if (puzzles.isEmpty()) {
             toast("题库暂无「${skill.name}」的题目，先练杀法打底。")
             return
         }
+        store.notePuzzlesShown(puzzles.map { it.id }, today)
         StudySession.start(
             puzzles,
             StudySession.Mode.PRACTICE,

@@ -289,6 +289,69 @@ class StudyStore(context: Context) {
             .apply()
     }
 
+    /**
+     * 最近出过的题：puzzleId → 最近出现日（epochDay）。
+     * 抽题时用它避开 10 天内做过的题；只存最近 60 天，避免无限膨胀。
+     */
+    fun loadRecentPuzzles(): Map<String, Long> {
+        val json = prefs.getString(KEY_RECENT_PUZZLES, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(json)
+            val result = mutableMapOf<String, Long>()
+            obj.keys().forEach { id -> result[id] = obj.getLong(id) }
+            result
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun notePuzzlesShown(puzzleIds: Iterable<String>, epochDay: Long) {
+        val ids = puzzleIds.filter { it.isNotEmpty() }.toList()
+        if (ids.isEmpty()) return
+        val cutoff = epochDay - 60
+        val current = loadRecentPuzzles().filterValues { it >= cutoff }.toMutableMap()
+        for (id in ids) current[id] = epochDay
+        // 上限 6000 条：超出时先丢最久没出的。
+        val trimmed = current.entries.sortedByDescending { it.value }.take(6000)
+        val obj = JSONObject()
+        for ((id, day) in trimmed) obj.put(id, day)
+        prefs.edit().putString(KEY_RECENT_PUZZLES, obj.toString()).apply()
+    }
+
+    /** 最近 14 天的主攻记录：epochDay → skillId。 */
+    fun loadFocusHistory(): Map<Long, String> {
+        val json = prefs.getString(KEY_FOCUS_HISTORY, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(json)
+            val result = mutableMapOf<Long, String>()
+            obj.keys().forEach { day -> result[day.toLong()] = obj.getString(day) }
+            result
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun noteFocusDay(epochDay: Long, skillId: String?) {
+        if (skillId.isNullOrEmpty()) return
+        val cutoff = epochDay - 14
+        val current = loadFocusHistory().filterKeys { it >= cutoff }.toMutableMap()
+        current[epochDay] = skillId
+        val obj = JSONObject()
+        for ((day, id) in current) obj.put(day.toString(), id)
+        prefs.edit().putString(KEY_FOCUS_HISTORY, obj.toString()).apply()
+    }
+
+    /**
+     * 连续两天主攻同一技能时，今天优先换一个——避免同一小池子被反复抽。
+     * 只在前两天是同一个技能时返回它；其余情况返回 null。
+     */
+    fun focusToRotate(today: Long): String? {
+        val history = loadFocusHistory()
+        val yesterday = history[today - 1] ?: return null
+        val before = history[today - 2] ?: return null
+        return if (yesterday == before) yesterday else null
+    }
+
     private companion object {
         const val KEY_LEVEL = "level"
         const val KEY_PROGRESS = "progress"
@@ -313,6 +376,8 @@ class StudyStore(context: Context) {
         const val KEY_VERIFIED_LEVEL = "verified_level"
         const val KEY_SKILL_OVERRIDES = "skill_overrides"
         const val KEY_LEVEL_REVIEW_DAY = "level_review_day"
+        const val KEY_RECENT_PUZZLES = "recent_puzzles"
+        const val KEY_FOCUS_HISTORY = "focus_history"
     }
 }
 
