@@ -126,6 +126,9 @@ def parse_one(path):
     try:
         g = read_from_xqf(path, read_annotation=False)
         fen = g.init_board.to_fen()
+        # App / 引擎统一按 6 段 FEN；XQF 解析器只给"局面 + 行棋方"两段。
+        if len(fen.split()) == 2:
+            fen = fen + " - - 0 1"
         lines = g.dump_iccs_moves()
         if not lines:
             return None
@@ -172,7 +175,7 @@ def main():
     puzzles = []
     seen_fens = set()
     stats = {"parsed": 0, "verify_ok": 0, "engine_line": 0, "dup": 0, "multi": 0,
-             "parse_fail": 0, "no_mate": 0, "unstable": 0}
+             "parse_fail": 0, "no_mate": 0, "unstable": 0, "skip_black": 0}
     ckpt_path = args.out + ".partial"
     last_ckpt = 0
     if args.resume:
@@ -193,6 +196,10 @@ def main():
             continue
         fen, book_line = parsed
         stats["parsed"] += 1
+        # App 题库统一红先；黑先局面直接跳过（转色在 mine_positions.py 里做）。
+        if fen.split()[1] != "w":
+            stats["skip_black"] += 1
+            continue
         # 去重：同一局面跨书重复（精确 FEN）
         if fen in seen_fens:
             stats["dup"] += 1

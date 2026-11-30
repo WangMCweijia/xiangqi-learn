@@ -44,6 +44,11 @@ object StudySession {
      */
     var planStepKey: String? = null
     /**
+     * 本次练习里属于"到期错题"的题号。普通练习会话答对它们时按单题毕业，
+     * 否则主攻里的错题会天天回到队列开头（review 队列只在 settleReview 里清理）。
+     */
+    var reviewPuzzleIds: Set<String> = emptySet()
+    /**
      * 本次是"错题重做"会话：错题队列由 settleReview 统一结算，
      * 普通训练才走 recordAnswer 新增错题，避免同一题被结算两次、复习间隔被跳级。
      */
@@ -60,6 +65,7 @@ object StudySession {
         gate: Gate = Gate.NONE,
         gateLevel: Int = 0,
         planStepKey: String? = null,
+        reviewPuzzleIds: Set<String> = emptySet(),
     ) {
         puzzles = list
         index = 0
@@ -72,6 +78,7 @@ object StudySession {
         this.gate = gate
         this.gateLevel = gateLevel
         this.planStepKey = planStepKey
+        this.reviewPuzzleIds = reviewPuzzleIds
     }
 
     /** 取走关卡会话结果（取一次即清空标记）；非关卡或已取过返回 null。 */

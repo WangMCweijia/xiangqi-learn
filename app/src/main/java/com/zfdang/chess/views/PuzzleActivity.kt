@@ -530,10 +530,15 @@ class PuzzleActivity : AppCompatActivity(), View.OnTouchListener, ControllerList
         } else {
             PuzzleBank.moduleFor(puzzle)
         }
-        val state = ProgressTracker.recordAnswer(
+        var state = ProgressTracker.recordAnswer(
             store.loadProgress(), module, correct, today, puzzleId,
             skillIds = skillIdsFor(puzzle, module),
         )
+        // 主攻里夹带的到期错题：答对就按单题毕业，不能等下次错题本才清理，
+        // 否则同一批题会天天出现在“继续第 N 步”的开头。
+        if (correct && !StudySession.isReviewSession && puzzle.id in StudySession.reviewPuzzleIds) {
+            state = ProgressTracker.settleReview(state, today, listOf(puzzle.id to true))
+        }
         store.saveProgress(state)
         // 当日的方案完成量按"做完一题记一题"落库：不再依赖回到上一页时补记，
         // 这样中途退出、直接返回学习中心都能看到真实进度。

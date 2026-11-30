@@ -180,6 +180,8 @@ object SkillDiagnosisEngine {
         dueReviewCount: Int = 0,
         /** 当天已锁定的队列：锁定后只更新完成度，不再因为练完一项就换技能。 */
         lock: PlanLock? = null,
+        /** 连续两天主攻同一技能时传入该技能，今天优先换一项（题库小的时候尤其需要）。 */
+        avoidFocusId: String? = null,
     ): StudyPlan {
         val lv = level.coerceIn(LevelModel.MIN_LEVEL, LevelModel.MAX_LEVEL)
         val course = Curriculum.of(lv)
@@ -234,9 +236,10 @@ object SkillDiagnosisEngine {
             focus = lock.focusId?.let { id -> diagnoses.firstOrNull { it.skill.id == id } }
             secondary = lock.secondaryIds.mapNotNull { id -> diagnoses.firstOrNull { it.skill.id == id } }
         } else {
-            focus = ranked.firstOrNull {
+            val eligible = ranked.filter {
                 it.state != SkillState.MASTERED && (!hasBank || it.available > 0)
             }
+            focus = (eligible.firstOrNull { it.skill.id != avoidFocusId } ?: eligible.firstOrNull())
             secondary = ranked.filter {
                 it !== focus && it.state != SkillState.MASTERED && (!hasBank || it.available > 0)
             }

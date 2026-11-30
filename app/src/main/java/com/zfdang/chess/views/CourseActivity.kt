@@ -232,17 +232,21 @@ class CourseActivity : AppCompatActivity() {
             return
         }
         val all = PuzzleBank.load(this)
+        val today = java.time.LocalDate.now().toEpochDay()
         val picks = PuzzleBank.pickForSkill(
             all,
             skill,
             Curriculum.TARGET_PER_SKILL,
             store.loadSkillOverrides(),
+            recent = store.loadRecentPuzzles(),
+            today = today,
         )
         if (picks.puzzles.isEmpty()) {
             toast("题库暂无这项技能的题目，先去练杀法。")
             return
         }
         if (picks.relaxed) toast(picks.note)
+        store.notePuzzlesShown(picks.puzzles.map { it.id }, today)
         StudySession.start(
             picks.puzzles,
             StudySession.Mode.PRACTICE,
@@ -357,13 +361,17 @@ class CourseActivity : AppCompatActivity() {
             return
         }
         val all = PuzzleBank.load(this)
+        val today = java.time.LocalDate.now().toEpochDay()
         val puzzles = PuzzleBank.pickForLevel(
             all, course, CourseProgress.GATE_QUESTIONS, store.loadSkillOverrides(),
+            recent = store.loadRecentPuzzles(),
+            today = today,
         )
         if (puzzles.size < CourseProgress.GATE_QUESTIONS) {
             toast("题库题量不足（现有 ${puzzles.size} 题），稍后再试。")
             return
         }
+        store.notePuzzlesShown(puzzles.map { it.id }, today)
         val mode = if (gate == StudySession.Gate.PLACEMENT) {
             StudySession.Mode.PLACEMENT
         } else {
